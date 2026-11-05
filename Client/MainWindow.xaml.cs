@@ -114,6 +114,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ScoresButton_Click(object sender, RoutedEventArgs e)
+    {
+        var client = _client;
+        if (client is null || !client.IsConnected)
+        {
+            SetStatus("Сначала подключитесь к серверу.", isConnected: false);
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "GET_SCORES",
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+            SetStatus("Запрос таблицы рекордов отправлен.", isConnected: true);
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            client.Disconnect();
+            SetStatus($"Не удалось запросить таблицу рекордов: {exception.Message}", isConnected: false);
+        }
+    }
+
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
     {
         try
