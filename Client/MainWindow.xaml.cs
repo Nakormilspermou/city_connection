@@ -206,6 +206,13 @@ public partial class MainWindow : Window
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
         }
+        else if (message.Type == "SCORES_LIST")
+        {
+            var scores = message.Payload.Deserialize<ScoresListPayload>(PayloadJsonOptions)
+                ?? throw new JsonException("SCORES_LIST payload was empty.");
+            ScoresDataGrid.ItemsSource = null;
+            ScoresDataGrid.ItemsSource = scores.Scores;
+        }
         else if (message.Type == "CHAT_MESSAGE")
         {
             var sender = GetStringProperty(message.Payload, "sender");
@@ -363,6 +370,17 @@ public partial class MainWindow : Window
     {
         _client?.Dispose();
         base.OnClosed(e);
+    }
+
+    private sealed class ScoresListPayload
+    {
+        public List<ScoreEntryPayload> Scores { get; set; } = new();
+    }
+
+    private sealed class ScoreEntryPayload
+    {
+        public string PlayerName { get; set; } = string.Empty;
+        public int Score { get; set; }
     }
 
     private sealed class GameBoardRenderer : FrameworkElement
