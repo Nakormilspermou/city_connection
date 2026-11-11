@@ -123,6 +123,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        ScoresDataGrid.Visibility = Visibility.Visible;
+        CloseScoresButton.Visibility = Visibility.Visible;
+
         try
         {
             await client.SendAsync(new NetworkMessage
@@ -139,6 +142,12 @@ public partial class MainWindow : Window
             client.Disconnect();
             SetStatus($"Не удалось запросить таблицу рекордов: {exception.Message}", isConnected: false);
         }
+    }
+
+    private void CloseScoresButton_Click(object sender, RoutedEventArgs e)
+    {
+        ScoresDataGrid.Visibility = Visibility.Collapsed;
+        CloseScoresButton.Visibility = Visibility.Collapsed;
     }
 
     private async Task ObserveReceiveLoopAsync(NetworkClient client)

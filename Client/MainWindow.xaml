@@ -89,6 +89,7 @@
                     <DataGrid x:Name="ScoresDataGrid"
                               Height="170"
                               Margin="0,10,0,0"
+                              Visibility="Collapsed"
                               AutoGenerateColumns="False"
                               CanUserAddRows="False"
                               IsReadOnly="True"
@@ -102,6 +103,11 @@
                                                 Width="80" />
                         </DataGrid.Columns>
                     </DataGrid>
+                    <Button x:Name="CloseScoresButton"
+                            Margin="0,10,0,0"
+                            Content="Закрыть таблицу"
+                            Visibility="Collapsed"
+                            Click="CloseScoresButton_Click" />
                 </StackPanel>
             </Border>
 
