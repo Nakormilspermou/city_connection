@@ -20,7 +20,9 @@ public partial class MainWindow : Window
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
     private bool _isInGame;
+    private bool _hasShownDeathMessage;
     private string? _gameId;
+    private string? _playerId;
 
     public MainWindow()
     {
@@ -51,7 +53,9 @@ public partial class MainWindow : Window
             _client?.Dispose();
             _client = client;
             _isInGame = false;
+            _hasShownDeathMessage = false;
             _gameId = null;
+            _playerId = null;
             client.OnMessageReceived += message =>
                 Dispatcher.InvokeAsync(() => HandleMessage(client, message));
             JoinButton.IsEnabled = true;
@@ -207,10 +211,15 @@ public partial class MainWindow : Window
                     : null;
                 SetStatus(error ?? "Не удалось войти.", isConnected: true);
             }
+            else
+            {
+                _playerId = message.PlayerId;
+            }
         }
         else if (message.Type == "GAME_JOINED")
         {
             _isInGame = true;
+            _hasShownDeathMessage = false;
             _gameId = message.GameId;
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
@@ -353,6 +362,24 @@ public partial class MainWindow : Window
     {
         ArgumentNullException.ThrowIfNull(state);
         _gameBoardRenderer.Update(state);
+
+        if (_playerId is null || _hasShownDeathMessage)
+        {
+            return;
+        }
+
+        var currentPlayer = state.Players.FirstOrDefault(player =>
+            string.Equals(player.Id, _playerId, StringComparison.Ordinal));
+        if (currentPlayer?.IsDead == true)
+        {
+            _hasShownDeathMessage = true;
+            MessageBox.Show(
+                this,
+                "Вы врезались!",
+                "Игра окончена",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
     }
 
     private void SetStatus(string text, bool isConnected)
