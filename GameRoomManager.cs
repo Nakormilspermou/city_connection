@@ -1,0 +1,58 @@
+using System.Collections.Concurrent;
+
+namespace CityConnection;
+
+public sealed class GameRoomManager : IDisposable
+{
+    private readonly ConcurrentDictionary<string, GameRoom> _rooms = new();
+    private bool _disposed;
+
+    public GameRoom CreateRoom()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        GameRoom room;
+        do
+        {
+            room = new GameRoom(Guid.NewGuid().ToString("N"));
+        }
+        while (!_rooms.TryAdd(room.Id, room));
+
+        return room;
+    }
+
+    public GameRoom? GetRoom(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return _rooms.TryGetValue(id, out var room) ? room : null;
+    }
+
+    public bool RemoveRoom(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+
+        if (!_rooms.TryRemove(id, out var room))
+        {
+            return false;
+        }
+
+        room.Dispose();
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (var room in _rooms.Values)
+        {
+            room.Dispose();
+        }
+
+        _rooms.Clear();
+    }
+}

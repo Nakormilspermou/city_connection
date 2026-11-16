@@ -9,6 +9,7 @@ public sealed class GameServer : IDisposable
 {
     private readonly Socket _listener;
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
+    public GameRoomManager RoomManager { get; } = new();
     private bool _disposed;
 
     public GameServer(IPAddress address, int port)
@@ -37,6 +38,15 @@ public sealed class GameServer : IDisposable
 
             _ = HandleClientAsync(session, cancellationToken);
         }
+    }
+
+    public GameRoom CreateRoom()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var room = RoomManager.CreateRoom();
+        _ = room.StartLoopAsync();
+        return room;
     }
 
     private async Task HandleClientAsync(ClientSession session, CancellationToken cancellationToken)
@@ -90,6 +100,7 @@ public sealed class GameServer : IDisposable
 
         _disposed = true;
         _listener.Dispose();
+        RoomManager.Dispose();
 
         foreach (var session in _sessions.Values)
         {
