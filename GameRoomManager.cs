@@ -27,6 +27,18 @@ public sealed class GameRoomManager : IDisposable
         return _rooms.TryGetValue(id, out var room) ? room : null;
     }
 
+    public GameRoom GetOrCreateRoom(string? id = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return CreateRoom();
+        }
+
+        return _rooms.GetOrAdd(id, static roomId => new GameRoom(roomId));
+    }
+
     public bool RemoveRoom(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
