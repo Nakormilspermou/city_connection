@@ -375,7 +375,7 @@ public partial class MainWindow : Window
             _hasShownDeathMessage = true;
             MessageBox.Show(
                 this,
-                "Вы врезались!",
+                "Вы врезались! Игра окончена",
                 "Игра окончена",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
