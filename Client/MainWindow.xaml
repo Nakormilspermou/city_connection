@@ -111,7 +111,8 @@
                 </StackPanel>
             </Border>
 
-            <Border Grid.Column="1"
+            <Border x:Name="GameScreen"
+                    Grid.Column="1"
                     Margin="16,0,0,0"
                     Padding="18"
                     Background="White"
@@ -180,7 +181,54 @@
                             </DockPanel>
                         </Grid>
                     </Border>
+                    <Border Grid.RowSpan="3"
+                            Panel.ZIndex="1"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Padding="20"
+                            Background="White"
+                            CornerRadius="10"
+                            BorderBrush="#E1E7F0"
+                            BorderThickness="1"
+                            Visibility="Collapsed"
+                            x:Name="DeathActionsPanel">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,12"
+                                       Text="Игра окончена"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="#A32626"
+                                       HorizontalAlignment="Center" />
+                            <Button x:Name="ReturnToLobbyButton"
+                                    Content="Вернуться в лобби"
+                                    Click="ReturnToLobbyButton_Click" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
+            </Border>
+
+            <Border x:Name="LobbyScreen"
+                    Grid.Column="1"
+                    Margin="16,0,0,0"
+                    Padding="24"
+                    Background="White"
+                    CornerRadius="12"
+                    BorderBrush="#E1E7F0"
+                    BorderThickness="1"
+                    Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="Лобби"
+                               FontSize="24"
+                               FontWeight="Bold"
+                               Foreground="#1F2D43"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Margin="0,8,0,0"
+                               Text="Вы вернулись в лобби."
+                               FontSize="14"
+                               Foreground="#718096"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
             </Border>
         </Grid>
 

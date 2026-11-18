@@ -154,6 +154,14 @@ public partial class MainWindow : Window
         CloseScoresButton.Visibility = Visibility.Collapsed;
     }
 
+    private void ReturnToLobbyButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isInGame = false;
+        GameScreen.Visibility = Visibility.Collapsed;
+        LobbyScreen.Visibility = Visibility.Visible;
+        SetStatus("Вы вернулись в лобби.", isConnected: _client?.IsConnected == true);
+    }
+
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
     {
         try
@@ -221,6 +229,9 @@ public partial class MainWindow : Window
             _isInGame = true;
             _hasShownDeathMessage = false;
             _gameId = message.GameId;
+            DeathActionsPanel.Visibility = Visibility.Collapsed;
+            LobbyScreen.Visibility = Visibility.Collapsed;
+            GameScreen.Visibility = Visibility.Visible;
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
         }
@@ -372,6 +383,8 @@ public partial class MainWindow : Window
             string.Equals(player.Id, _playerId, StringComparison.Ordinal));
         if (currentPlayer?.IsDead == true)
         {
+            _isInGame = false;
+            DeathActionsPanel.Visibility = Visibility.Visible;
             _hasShownDeathMessage = true;
             MessageBox.Show(
                 this,
