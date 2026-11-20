@@ -7,6 +7,13 @@ public sealed class GameRoomManager : IDisposable
     private readonly ConcurrentDictionary<string, GameRoom> _rooms = new();
     private bool _disposed;
 
+    public GameRoomManager(ScoreManager? scoreManager = null)
+    {
+        ScoreManager = scoreManager ?? new ScoreManager();
+    }
+
+    public ScoreManager ScoreManager { get; }
+
     public GameRoom CreateRoom()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -14,7 +21,7 @@ public sealed class GameRoomManager : IDisposable
         GameRoom room;
         do
         {
-            room = new GameRoom(Guid.NewGuid().ToString("N"));
+            room = new GameRoom(Guid.NewGuid().ToString("N"), ScoreManager);
         }
         while (!_rooms.TryAdd(room.Id, room));
 
@@ -36,7 +43,7 @@ public sealed class GameRoomManager : IDisposable
             return CreateRoom();
         }
 
-        return _rooms.GetOrAdd(id, static roomId => new GameRoom(roomId));
+        return _rooms.GetOrAdd(id, roomId => new GameRoom(roomId, ScoreManager));
     }
 
     public bool RemoveRoom(string id)

@@ -12,14 +12,16 @@ public sealed class GameRoom : IDisposable
     private readonly CancellationTokenSource _loopCancellation = new();
     private readonly object _loopLock = new();
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
+    private readonly ScoreManager _scoreManager;
     private Task? _loopTask;
     private bool _disposed;
 
-    public GameRoom(string id)
+    public GameRoom(string id, ScoreManager? scoreManager = null)
     {
         Id = string.IsNullOrWhiteSpace(id)
             ? throw new ArgumentException("Room ID cannot be empty.", nameof(id))
             : id;
+        _scoreManager = scoreManager ?? new ScoreManager();
     }
 
     public string Id { get; }
@@ -83,7 +85,22 @@ public sealed class GameRoom : IDisposable
     {
         foreach (var player in Players.Values)
         {
+            var wasFinished = player.IsFinished;
             MovePlayer(player);
+            if (!wasFinished && player.IsFinished)
+            {
+                try
+                {
+                    _scoreManager.AddScore(player.Name, player.Score);
+                }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine(
+                        $"Could not save score for player '{player.Id}': {exception.Message}");
+                }
+            }
+
             PaintedCells.Add(new GridCell(player.X, player.Y));
         }
 
@@ -114,8 +131,14 @@ public sealed class GameRoom : IDisposable
 
     private static void MovePlayer(PlayerState player)
     {
+        if (player.IsFinished)
+        {
+            return;
+        }
+
         var nextX = player.X;
         var nextY = player.Y;
+        var isMoving = true;
 
         switch (player.Direction)
         {
@@ -132,6 +155,7 @@ public sealed class GameRoom : IDisposable
                 nextX++;
                 break;
             case Direction.None:
+                isMoving = false;
                 break;
             default:
                 player.Direction = Direction.None;
@@ -141,11 +165,16 @@ public sealed class GameRoom : IDisposable
         if (nextX < 0 || nextX >= MapWidth || nextY < 0 || nextY >= MapHeight)
         {
             player.Direction = Direction.None;
+            player.IsFinished = true;
             return;
         }
 
         player.X = nextX;
         player.Y = nextY;
+        if (isMoving)
+        {
+            player.Score++;
+        }
     }
 
     private async Task SendStateAsync(

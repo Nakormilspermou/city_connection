@@ -28,6 +28,7 @@ public sealed class PlayerState
     public int X { get; set; }
     public int Y { get; set; }
     public Direction Direction { get; set; } = Direction.None;
+    public bool IsFinished { get; set; }
     public string Color { get; set; } = "#FFFFFF";
     public int Score { get; set; }
 }
