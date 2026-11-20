@@ -154,12 +154,37 @@ public partial class MainWindow : Window
         CloseScoresButton.Visibility = Visibility.Collapsed;
     }
 
-    private void ReturnToLobbyButton_Click(object sender, RoutedEventArgs e)
+    private async void ReturnToLobbyButton_Click(object sender, RoutedEventArgs e)
     {
+        var client = _client;
+        if (client is null || !client.IsConnected)
+        {
+            SetStatus("Соединение с сервером недоступно.", isConnected: false);
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "LEAVE_ROOM",
+                GameId = _gameId,
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            client.Disconnect();
+            SetStatus($"Не удалось покинуть комнату: {exception.Message}", isConnected: false);
+            return;
+        }
+
         _isInGame = false;
         GameScreen.Visibility = Visibility.Collapsed;
         LobbyScreen.Visibility = Visibility.Visible;
-        SetStatus("Вы вернулись в лобби.", isConnected: _client?.IsConnected == true);
+        SetStatus("Вы вернулись в лобби.", isConnected: true);
     }
 
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
