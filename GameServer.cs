@@ -10,9 +10,12 @@ public sealed class GameServer : IDisposable
     private const string AuthLoginMessage = "AUTH_LOGIN";
     private const string GameJoinMessage = "GAME_JOIN";
     private const string CarInputMessage = "CAR_INPUT";
+    private const string ChatSendMessage = "CHAT_SEND";
 
     private readonly Socket _listener;
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
+    private readonly ConcurrentDictionary<string, string> _activePlayerNames =
+        new(StringComparer.OrdinalIgnoreCase);
     private static readonly JsonSerializerOptions PayloadJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -86,6 +89,7 @@ public sealed class GameServer : IDisposable
         finally
         {
             RemovePlayerFromRoom(session);
+            RemoveActivePlayerName(session);
             _sessions.TryRemove(session.PlayerId, out _);
             session.Dispose();
             Console.WriteLine($"Client disconnected: {session.PlayerId}");
@@ -110,6 +114,9 @@ public sealed class GameServer : IDisposable
             case CarInputMessage:
                 await HandleCarInputAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
+            case ChatSendMessage:
+                await HandleChatSendAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
             default:
                 await SendErrorAsync(session, message, "Unknown message type.", cancellationToken)
                     .ConfigureAwait(false);
@@ -123,25 +130,164 @@ public sealed class GameServer : IDisposable
         CancellationToken cancellationToken)
     {
         var payload = DeserializePayload<AuthLoginPayload>(message);
-        var nickname = payload?.Nickname?.Trim();
-        if (string.IsNullOrWhiteSpace(nickname))
+        var playerName = payload?.Nickname?.Trim();
+        if (string.IsNullOrWhiteSpace(playerName))
         {
-            await SendErrorAsync(session, message, "AUTH_LOGIN requires a non-empty nickname.", cancellationToken)
+            await SendAuthResultAsync(
+                session,
+                message,
+                success: false,
+                error: "AUTH_LOGIN requires a non-empty nickname.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (session.IsAuthenticated)
+        {
+            var samePlayerName = string.Equals(
+                session.PlayerName,
+                playerName,
+                StringComparison.OrdinalIgnoreCase);
+            await SendAuthResultAsync(
+                session,
+                message,
+                success: samePlayerName,
+                error: samePlayerName ? null : "This session is already authenticated.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (!_activePlayerNames.TryAdd(playerName, session.PlayerId))
+        {
+            await SendAuthResultAsync(
+                session,
+                message,
+                success: false,
+                error: "This player name is already in use.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        session.PlayerName = playerName;
+        session.IsAuthenticated = true;
+        await SendAuthResultAsync(
+            session,
+            message,
+            success: true,
+            error: null,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Task SendAuthResultAsync(
+        ClientSession session,
+        NetworkMessage request,
+        bool success,
+        string? error,
+        CancellationToken cancellationToken)
+    {
+        return SendMessageAsync(
+            session,
+            new NetworkMessage
+            {
+                Type = "AUTH_RESULT",
+                RequestId = request.RequestId,
+                PlayerId = session.PlayerId,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    success,
+                    playerName = success ? session.PlayerName : null,
+                    error
+                })
+            },
+            cancellationToken);
+    }
+
+    private async Task HandleChatSendAsync(
+        ClientSession session,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (!session.IsAuthenticated)
+        {
+            await SendErrorAsync(session, message, "Authenticate before sending chat messages.", cancellationToken)
                 .ConfigureAwait(false);
             return;
         }
 
-        session.Nickname = nickname;
-        await SendMessageAsync(
-            session,
+        if (string.IsNullOrWhiteSpace(session.RoomId)
+            || RoomManager.GetRoom(session.RoomId) is null)
+        {
+            await SendErrorAsync(session, message, "Join a room before sending chat messages.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var payload = DeserializePayload<ChatSendPayload>(message);
+        var text = payload?.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            await SendErrorAsync(session, message, "CHAT_SEND requires non-empty text.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await BroadcastToRoom(
+            session.RoomId,
             new NetworkMessage
             {
-                Type = "AUTH_LOGIN_SUCCESS",
+                Type = "CHAT_MESSAGE",
                 RequestId = message.RequestId,
+                GameId = session.RoomId,
                 PlayerId = session.PlayerId,
-                Payload = JsonSerializer.SerializeToElement(new { playerId = session.PlayerId, nickname })
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    sender = session.PlayerName,
+                    text
+                })
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task BroadcastToRoom(
+        string roomId,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        var sendTasks = _sessions.Values
+            .Where(session => session.IsAuthenticated && session.RoomId == roomId)
+            .Select(session => SendToSessionAsync(session, message, cancellationToken));
+
+        return Task.WhenAll(sendTasks);
+    }
+
+    private static async Task SendToSessionAsync(
+        ClientSession session,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await SendMessageAsync(session, message, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is IOException or SocketException or ObjectDisposedException)
+        {
+            Console.Error.WriteLine(
+                $"Could not send {message.Type} to {session.PlayerId}: {exception.Message}");
+        }
+    }
+
+    private void RemoveActivePlayerName(ClientSession session)
+    {
+        if (session.IsAuthenticated
+            && _activePlayerNames.TryGetValue(session.PlayerName, out var playerId)
+            && playerId == session.PlayerId)
+        {
+            _activePlayerNames.TryRemove(session.PlayerName, out _);
+        }
     }
 
     private async Task HandleGameJoinAsync(
@@ -149,7 +295,7 @@ public sealed class GameServer : IDisposable
         NetworkMessage message,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(session.Nickname))
+        if (!session.IsAuthenticated)
         {
             await SendErrorAsync(session, message, "Authenticate with AUTH_LOGIN before joining a room.", cancellationToken)
                 .ConfigureAwait(false);
@@ -166,7 +312,7 @@ public sealed class GameServer : IDisposable
         }
 
         RemovePlayerFromRoom(session);
-        room.AddPlayer(session, session.Nickname);
+        room.AddPlayer(session, session.PlayerName);
         session.RoomId = room.Id;
 
         await SendJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);
@@ -216,7 +362,7 @@ public sealed class GameServer : IDisposable
                 {
                     roomId = room.Id,
                     playerId = session.PlayerId,
-                    nickname = session.Nickname
+                    nickname = session.PlayerName
                 })
             },
             cancellationToken).ConfigureAwait(false);
@@ -294,5 +440,10 @@ public sealed class GameServer : IDisposable
     private sealed class CarInputPayload
     {
         public string? Direction { get; set; }
+    }
+
+    private sealed class ChatSendPayload
+    {
+        public string? Text { get; set; }
     }
 }

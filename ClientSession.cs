@@ -15,7 +15,8 @@ public sealed class ClientSession : IDisposable
 
     public Socket Socket { get; }
     public string PlayerId { get; }
-    public string? Nickname { get; internal set; }
+    public bool IsAuthenticated { get; internal set; }
+    public string PlayerName { get; internal set; } = string.Empty;
     public string? RoomId { get; internal set; }
     public byte[] ReadBuffer { get; } = new byte[8192];
 
