@@ -19,6 +19,8 @@ public sealed class PlayerState
         Name = string.IsNullOrWhiteSpace(name)
             ? throw new ArgumentException("Player name cannot be empty.", nameof(name))
             : name;
+        X = 10;
+        Y = 10;
     }
 
     public string Id { get; }

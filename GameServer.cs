@@ -265,7 +265,7 @@ public sealed class GameServer : IDisposable
         session.RoomId = null;
         if (!string.IsNullOrWhiteSpace(roomId))
         {
-            RoomManager.GetRoom(roomId)?.Players.TryRemove(session.PlayerId, out _);
+            RoomManager.GetRoom(roomId)?.RemovePlayer(session.PlayerId);
         }
     }
 

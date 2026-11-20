@@ -1,11 +1,17 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
+using System.Text.Json;
 
 namespace CityConnection;
 
 public sealed class GameRoom : IDisposable
 {
+    public const int MapWidth = 40;
+    public const int MapHeight = 40;
+
     private readonly CancellationTokenSource _loopCancellation = new();
     private readonly object _loopLock = new();
+    private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private Task? _loopTask;
     private bool _disposed;
 
@@ -18,6 +24,7 @@ public sealed class GameRoom : IDisposable
 
     public string Id { get; }
     public ConcurrentDictionary<string, PlayerState> Players { get; } = new();
+    public HashSet<GridCell> PaintedCells { get; } = new();
 
     public PlayerState AddPlayer(ClientSession session, string name)
     {
@@ -30,7 +37,21 @@ public sealed class GameRoom : IDisposable
             throw new InvalidOperationException($"Player '{player.Id}' is already in room '{Id}'.");
         }
 
+        if (!_sessions.TryAdd(player.Id, session))
+        {
+            Players.TryRemove(player.Id, out _);
+            throw new InvalidOperationException($"Session for player '{player.Id}' is already in room '{Id}'.");
+        }
+
         return player;
+    }
+
+    public bool RemovePlayer(string playerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
+
+        _sessions.TryRemove(playerId, out _);
+        return Players.TryRemove(playerId, out _);
     }
 
     public Task StartLoopAsync()
@@ -50,7 +71,7 @@ public sealed class GameRoom : IDisposable
             {
                 await Task.Delay(50, cancellationToken).ConfigureAwait(false);
                 Console.WriteLine($"Game Room [{Id}]: tick");
-                UpdateGameState();
+                await UpdateGameStateAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -58,8 +79,94 @@ public sealed class GameRoom : IDisposable
         }
     }
 
-    private void UpdateGameState()
+    private async Task UpdateGameStateAsync(CancellationToken cancellationToken)
     {
+        foreach (var player in Players.Values)
+        {
+            MovePlayer(player);
+            PaintedCells.Add(new GridCell(player.X, player.Y));
+        }
+
+        var stateMessage = new NetworkMessage
+        {
+            Type = "GAME_STATE",
+            GameId = Id,
+            Payload = JsonSerializer.SerializeToElement(new
+            {
+                players = Players.Values.Select(player => new
+                {
+                    playerId = player.Id,
+                    nickname = player.Name,
+                    x = player.X,
+                    y = player.Y,
+                    direction = player.Direction.ToString(),
+                    color = player.Color,
+                    score = player.Score
+                }).ToArray(),
+                paintedCells = PaintedCells.Select(cell => new { x = cell.X, y = cell.Y }).ToArray()
+            })
+        };
+
+        var sendTasks = _sessions.Values
+            .Select(session => SendStateAsync(session, stateMessage, cancellationToken));
+        await Task.WhenAll(sendTasks).ConfigureAwait(false);
+    }
+
+    private static void MovePlayer(PlayerState player)
+    {
+        var nextX = player.X;
+        var nextY = player.Y;
+
+        switch (player.Direction)
+        {
+            case Direction.Up:
+                nextY--;
+                break;
+            case Direction.Down:
+                nextY++;
+                break;
+            case Direction.Left:
+                nextX--;
+                break;
+            case Direction.Right:
+                nextX++;
+                break;
+            case Direction.None:
+                break;
+            default:
+                player.Direction = Direction.None;
+                return;
+        }
+
+        if (nextX < 0 || nextX >= MapWidth || nextY < 0 || nextY >= MapHeight)
+        {
+            player.Direction = Direction.None;
+            return;
+        }
+
+        player.X = nextX;
+        player.Y = nextY;
+    }
+
+    private async Task SendStateAsync(
+        ClientSession session,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Run(() => session.SendAsync(message, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (
+            exception is IOException or SocketException or ObjectDisposedException)
+        {
+            Console.Error.WriteLine(
+                $"Could not send game state for room '{Id}' to {session.PlayerId}: {exception.Message}");
+        }
     }
 
     public void Dispose()
@@ -75,4 +182,6 @@ public sealed class GameRoom : IDisposable
             _loopCancellation.Cancel();
         }
     }
+
+    public readonly record struct GridCell(int X, int Y);
 }
