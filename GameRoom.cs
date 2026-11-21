@@ -13,8 +13,14 @@ public sealed class GameRoom : IDisposable
     private readonly object _loopLock = new();
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ScoreManager _scoreManager;
+    private long _tick;
     private Task? _loopTask;
     private bool _disposed;
+
+    private static readonly JsonSerializerOptions PayloadJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
 
     public GameRoom(string id, ScoreManager? scoreManager = null)
     {
@@ -85,6 +91,11 @@ public sealed class GameRoom : IDisposable
     {
         foreach (var player in Players.Values)
         {
+            PaintedCells.Add(new GridCell(player.X, player.Y));
+        }
+
+        foreach (var player in Players.Values)
+        {
             var wasFinished = player.IsFinished;
             MovePlayer(player);
             if (!wasFinished && player.IsFinished)
@@ -100,38 +111,55 @@ public sealed class GameRoom : IDisposable
                         $"Could not save score for player '{player.Id}': {exception.Message}");
                 }
             }
+        }
 
+        foreach (var player in Players.Values)
+        {
             PaintedCells.Add(new GridCell(player.X, player.Y));
         }
+
+        var statePayload = new GameStatePayload
+        {
+            Tick = Interlocked.Increment(ref _tick),
+            Players = Players.Values.Select(player => new PlayerStatePayload
+            {
+                Id = player.Id,
+                X = player.X,
+                Y = player.Y,
+                Color = player.Color,
+                Direction = player.Direction.ToString(),
+                IsDead = player.IsDead
+            }).ToArray(),
+            // A future delta protocol could send only cells added since the previous tick.
+            PaintedCells = PaintedCells.Select(cell => new PaintedCellPayload
+            {
+                X = cell.X,
+                Y = cell.Y
+            }).ToArray()
+        };
 
         var stateMessage = new NetworkMessage
         {
             Type = "GAME_STATE",
             GameId = Id,
-            Payload = JsonSerializer.SerializeToElement(new
-            {
-                players = Players.Values.Select(player => new
-                {
-                    playerId = player.Id,
-                    nickname = player.Name,
-                    x = player.X,
-                    y = player.Y,
-                    direction = player.Direction.ToString(),
-                    color = player.Color,
-                    score = player.Score
-                }).ToArray(),
-                paintedCells = PaintedCells.Select(cell => new { x = cell.X, y = cell.Y }).ToArray()
-            })
+            Payload = JsonSerializer.SerializeToElement(statePayload, PayloadJsonOptions)
         };
 
+        await BroadcastToRoom(stateMessage, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task BroadcastToRoom(
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
         var sendTasks = _sessions.Values
-            .Select(session => SendStateAsync(session, stateMessage, cancellationToken));
+            .Select(session => SendStateAsync(session, message, cancellationToken));
         await Task.WhenAll(sendTasks).ConfigureAwait(false);
     }
 
-    private static void MovePlayer(PlayerState player)
+    private void MovePlayer(PlayerState player)
     {
-        if (player.IsFinished)
+        if (player.IsFinished || player.IsDead)
         {
             return;
         }
@@ -164,8 +192,14 @@ public sealed class GameRoom : IDisposable
 
         if (nextX < 0 || nextX >= MapWidth || nextY < 0 || nextY >= MapHeight)
         {
-            player.Direction = Direction.None;
-            player.IsFinished = true;
+            MarkPlayerDead(player);
+            return;
+        }
+
+        if ((nextX != player.X || nextY != player.Y)
+            && PaintedCells.Contains(new GridCell(nextX, nextY)))
+        {
+            MarkPlayerDead(player);
             return;
         }
 
@@ -175,6 +209,14 @@ public sealed class GameRoom : IDisposable
         {
             player.Score++;
         }
+    }
+
+    private static void MarkPlayerDead(PlayerState player)
+    {
+        player.Direction = Direction.None;
+        player.IsFinished = true;
+        player.IsDead = true;
+        player.Color = "#808080";
     }
 
     private async Task SendStateAsync(
@@ -213,4 +255,27 @@ public sealed class GameRoom : IDisposable
     }
 
     public readonly record struct GridCell(int X, int Y);
+}
+
+public sealed class GameStatePayload
+{
+    public long Tick { get; init; }
+    public IReadOnlyList<PlayerStatePayload> Players { get; init; } = Array.Empty<PlayerStatePayload>();
+    public IReadOnlyList<PaintedCellPayload> PaintedCells { get; init; } = Array.Empty<PaintedCellPayload>();
+}
+
+public sealed class PlayerStatePayload
+{
+    public string Id { get; init; } = string.Empty;
+    public int X { get; init; }
+    public int Y { get; init; }
+    public string Color { get; init; } = string.Empty;
+    public string Direction { get; init; } = string.Empty;
+    public bool IsDead { get; init; }
+}
+
+public sealed class PaintedCellPayload
+{
+    public int X { get; init; }
+    public int Y { get; init; }
 }
