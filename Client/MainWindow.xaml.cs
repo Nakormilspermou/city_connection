@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
     private bool _isInGame;
+    private bool _isAuthenticated;
+    private bool _isAuthenticating;
     private bool _hasShownDeathMessage;
     private string? _gameId;
     private string? _playerId;
@@ -53,6 +55,8 @@ public partial class MainWindow : Window
             _client?.Dispose();
             _client = client;
             _isInGame = false;
+            _isAuthenticated = false;
+            _isAuthenticating = false;
             _hasShownDeathMessage = false;
             _gameId = null;
             _playerId = null;
@@ -90,7 +94,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_isAuthenticated || _isAuthenticating)
+        {
+            return;
+        }
+
         JoinButton.IsEnabled = false;
+        _isAuthenticating = true;
         try
         {
             await client.SendAsync(new NetworkMessage
@@ -98,23 +108,19 @@ public partial class MainWindow : Window
                 Type = "AUTH_LOGIN",
                 Payload = JsonSerializer.SerializeToElement(new { nickname })
             });
-            await client.SendAsync(new NetworkMessage
-            {
-                Type = "GAME_JOIN",
-                Payload = JsonSerializer.SerializeToElement(new { })
-            });
-            SetStatus("Запрос на вход в игру отправлен.", isConnected: true);
+            SetStatus("Запрос авторизации отправлен.", isConnected: true);
         }
         catch (Exception exception) when (
             exception is SocketException or IOException or InvalidOperationException
             or ObjectDisposedException)
         {
+            _isAuthenticating = false;
             client.Disconnect();
             SetStatus($"Не удалось отправить запрос: {exception.Message}", isConnected: false);
         }
         finally
         {
-            JoinButton.IsEnabled = client.IsConnected;
+            JoinButton.IsEnabled = client.IsConnected && !_isAuthenticated && !_isAuthenticating;
         }
     }
 
@@ -233,11 +239,13 @@ public partial class MainWindow : Window
         }
         else if (message.Type == "AUTH_RESULT")
         {
+            _isAuthenticating = false;
             var success = message.Payload.ValueKind == JsonValueKind.Object
                 && message.Payload.TryGetProperty("success", out var successValue)
                 && successValue.ValueKind == JsonValueKind.True;
             if (!success)
             {
+                _isAuthenticated = false;
                 var error = message.Payload.ValueKind == JsonValueKind.Object
                     && message.Payload.TryGetProperty("error", out var errorValue)
                     ? errorValue.GetString()
@@ -246,7 +254,12 @@ public partial class MainWindow : Window
             }
             else
             {
+                _isAuthenticated = true;
                 _playerId = message.PlayerId;
+                GameScreen.Visibility = Visibility.Collapsed;
+                DeathActionsPanel.Visibility = Visibility.Collapsed;
+                LobbyScreen.Visibility = Visibility.Visible;
+                SetStatus("Вы вошли. Выберите комнату или создайте игру.", isConnected: true);
             }
         }
         else if (message.Type == "GAME_JOINED")
@@ -426,7 +439,7 @@ public partial class MainWindow : Window
         ConnectionIndicator.Fill = isConnected
             ? System.Windows.Media.Brushes.ForestGreen
             : System.Windows.Media.Brushes.Gray;
-        JoinButton.IsEnabled = isConnected;
+        JoinButton.IsEnabled = isConnected && !_isAuthenticated && !_isAuthenticating;
         ChatInputTextBox.IsEnabled = isConnected && _isInGame;
         ChatSendButton.IsEnabled = isConnected && _isInGame;
     }
