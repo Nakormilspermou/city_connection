@@ -160,6 +160,11 @@ public partial class MainWindow : Window
         CloseScoresButton.Visibility = Visibility.Collapsed;
     }
 
+    private async void RefreshRoomsButton_Click(object sender, RoutedEventArgs e)
+    {
+        await RequestRoomListAsync();
+    }
+
     private async void ReturnToLobbyButton_Click(object sender, RoutedEventArgs e)
     {
         var client = _client;
@@ -191,6 +196,35 @@ public partial class MainWindow : Window
         GameScreen.Visibility = Visibility.Collapsed;
         LobbyScreen.Visibility = Visibility.Visible;
         SetStatus("Вы вернулись в лобби.", isConnected: true);
+        await RequestRoomListAsync();
+    }
+
+    private async Task RequestRoomListAsync()
+    {
+        var client = _client;
+        if (!_isAuthenticated || client is null || !client.IsConnected)
+        {
+            SetStatus("Подключитесь и войдите, чтобы обновить список комнат.",
+                isConnected: client?.IsConnected == true);
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "GAME_LIST_REQUEST",
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+            SetStatus("Запрос списка комнат отправлен.", isConnected: true);
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            client.Disconnect();
+            SetStatus($"Не удалось обновить список комнат: {exception.Message}", isConnected: false);
+        }
     }
 
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
@@ -260,6 +294,7 @@ public partial class MainWindow : Window
                 DeathActionsPanel.Visibility = Visibility.Collapsed;
                 LobbyScreen.Visibility = Visibility.Visible;
                 SetStatus("Вы вошли. Выберите комнату или создайте игру.", isConnected: true);
+                _ = RequestRoomListAsync();
             }
         }
         else if (message.Type == "GAME_JOINED")
@@ -279,6 +314,22 @@ public partial class MainWindow : Window
                 ?? throw new JsonException("SCORES_LIST payload was empty.");
             ScoresDataGrid.ItemsSource = null;
             ScoresDataGrid.ItemsSource = scores.Scores;
+        }
+        else if (message.Type == "GAME_LIST_RESPONSE")
+        {
+            var response = message.Payload.Deserialize<GameListResponsePayload>(PayloadJsonOptions)
+                ?? throw new JsonException("GAME_LIST_RESPONSE payload was empty.");
+            if (response.Rooms is null
+                || response.Rooms.Any(room =>
+                    room is null
+                    || string.IsNullOrWhiteSpace(room.RoomId)
+                    || room.PlayerCount < 0))
+            {
+                throw new JsonException("GAME_LIST_RESPONSE payload contained invalid rooms.");
+            }
+
+            RoomListBox.ItemsSource = null;
+            RoomListBox.ItemsSource = response.Rooms;
         }
         else if (message.Type == "CHAT_MESSAGE")
         {
@@ -468,6 +519,22 @@ public partial class MainWindow : Window
     {
         public string PlayerName { get; set; } = string.Empty;
         public int Score { get; set; }
+    }
+
+    private sealed class GameListResponsePayload
+    {
+        public List<GameRoomListItem>? Rooms { get; set; }
+    }
+
+    private sealed class GameRoomListItem
+    {
+        public string RoomId { get; set; } = string.Empty;
+        public int PlayerCount { get; set; }
+
+        public override string ToString()
+        {
+            return $"{RoomId} — игроков: {PlayerCount}";
+        }
     }
 
     private sealed class GameBoardRenderer : FrameworkElement

@@ -244,7 +244,8 @@
                                 Margin="8,0,0,0"
                                 DockPanel.Dock="Right"
                                 Content="Обновить список"
-                                Background="#53657D" />
+                                Background="#53657D"
+                                Click="RefreshRoomsButton_Click" />
                         <Button x:Name="CreateGameButton"
                                 Content="Создать новую игру" />
                     </DockPanel>
