@@ -117,6 +117,9 @@ public sealed class GameServer : IDisposable
             case ChatSendMessage:
                 await HandleChatSendAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
+            case MessageType.GetScores:
+                await HandleGetScoresAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
             default:
                 await SendErrorAsync(session, message, "Unknown message type.", cancellationToken)
                     .ConfigureAwait(false);
@@ -185,7 +188,7 @@ public sealed class GameServer : IDisposable
         string? error,
         CancellationToken cancellationToken)
     {
-        return SendMessageAsync(
+        return SendJsonAsync(
             session,
             new NetworkMessage
             {
@@ -198,6 +201,31 @@ public sealed class GameServer : IDisposable
                     playerName = success ? session.PlayerName : null,
                     error
                 })
+            },
+            cancellationToken);
+    }
+
+    private Task HandleGetScoresAsync(
+        ClientSession session,
+        NetworkMessage request,
+        CancellationToken cancellationToken)
+    {
+        var scores = RoomManager.ScoreManager.GetTopScores()
+            .Select(entry => new
+            {
+                playerName = entry.PlayerName,
+                score = entry.Score
+            })
+            .ToArray();
+
+        return SendJsonAsync(
+            session,
+            new NetworkMessage
+            {
+                Type = MessageType.ScoresList,
+                RequestId = request.RequestId,
+                PlayerId = session.PlayerId,
+                Payload = JsonSerializer.SerializeToElement(new { scores })
             },
             cancellationToken);
     }
@@ -267,7 +295,7 @@ public sealed class GameServer : IDisposable
     {
         try
         {
-            await SendMessageAsync(session, message, cancellationToken).ConfigureAwait(false);
+            await SendJsonAsync(session, message, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -350,7 +378,7 @@ public sealed class GameServer : IDisposable
         NetworkMessage request,
         CancellationToken cancellationToken)
     {
-        await SendMessageAsync(
+        await SendJsonAsync(
             session,
             new NetworkMessage
             {
@@ -384,7 +412,7 @@ public sealed class GameServer : IDisposable
         string error,
         CancellationToken cancellationToken)
     {
-        return SendMessageAsync(
+        return SendJsonAsync(
             session,
             new NetworkMessage
             {
@@ -397,7 +425,7 @@ public sealed class GameServer : IDisposable
             cancellationToken);
     }
 
-    private static Task SendMessageAsync(
+    private static Task SendJsonAsync(
         ClientSession session,
         NetworkMessage message,
         CancellationToken cancellationToken)

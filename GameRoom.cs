@@ -11,10 +11,13 @@ public sealed class GameRoom : IDisposable
 
     private readonly CancellationTokenSource _loopCancellation = new();
     private readonly object _loopLock = new();
+    private readonly object _scoreLock = new();
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ScoreManager _scoreManager;
+    private readonly HashSet<string> _scoredPlayerIds = new();
     private long _tick;
     private Task? _loopTask;
+    private int _gameEnded;
     private bool _disposed;
 
     private static readonly JsonSerializerOptions PayloadJsonOptions = new()
@@ -100,16 +103,7 @@ public sealed class GameRoom : IDisposable
             MovePlayer(player);
             if (!wasFinished && player.IsFinished)
             {
-                try
-                {
-                    _scoreManager.AddScore(player.Name, player.Score);
-                }
-                catch (Exception exception) when (
-                    exception is IOException or UnauthorizedAccessException)
-                {
-                    Console.Error.WriteLine(
-                        $"Could not save score for player '{player.Id}': {exception.Message}");
-                }
+                SaveScore(player);
             }
         }
 
@@ -117,6 +111,8 @@ public sealed class GameRoom : IDisposable
         {
             PaintedCells.Add(new GridCell(player.X, player.Y));
         }
+
+        CheckWinCondition();
 
         var statePayload = new GameStatePayload
         {
@@ -146,6 +142,55 @@ public sealed class GameRoom : IDisposable
         };
 
         await BroadcastToRoom(stateMessage, cancellationToken).ConfigureAwait(false);
+    }
+
+    public bool CheckWinCondition()
+    {
+        if (Players.Count < 2 || Volatile.Read(ref _gameEnded) != 0)
+        {
+            return false;
+        }
+
+        var survivingPlayers = Players.Values
+            .Where(player => !player.IsDead && !player.IsFinished)
+            .Take(2)
+            .ToArray();
+        if (survivingPlayers.Length != 1
+            || Interlocked.CompareExchange(ref _gameEnded, 1, 0) != 0)
+        {
+            return false;
+        }
+
+        var winner = survivingPlayers[0];
+        winner.Score = PaintedCells.Count;
+        winner.Direction = Direction.None;
+        winner.IsFinished = true;
+        SaveScore(winner);
+        return true;
+    }
+
+    private void SaveScore(PlayerState player)
+    {
+        lock (_scoreLock)
+        {
+            if (_scoredPlayerIds.Contains(player.Id))
+            {
+                return;
+            }
+
+            try
+            {
+                _scoreManager.AddScore(player.Name, player.Score);
+                _scoredPlayerIds.Add(player.Id);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                _scoredPlayerIds.Add(player.Id);
+                Console.Error.WriteLine(
+                    $"Could not save score for player '{player.Id}': {exception.Message}");
+            }
+        }
     }
 
     private async Task BroadcastToRoom(
