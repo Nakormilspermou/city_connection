@@ -6,8 +6,8 @@ namespace CityConnection;
 
 public sealed class GameRoom : IDisposable
 {
-    public const int MapWidth = 40;
-    public const int MapHeight = 40;
+    public const int MapWidth = GameMap.DefaultWidth;
+    public const int MapHeight = GameMap.DefaultHeight;
     public const int MaximumPlayers = 4;
 
     private readonly CancellationTokenSource _loopCancellation = new();
@@ -16,6 +16,8 @@ public sealed class GameRoom : IDisposable
     private readonly object _scoreLock = new();
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ScoreManager _scoreManager;
+    private readonly CollisionDetector _collisionDetector = new();
+    private readonly GameStateBuilder _gameStateBuilder = new();
     private readonly HashSet<string> _scoredPlayerIds = new();
     private long _tick;
     private Task? _loopTask;
@@ -37,24 +39,31 @@ public sealed class GameRoom : IDisposable
 
     public string Id { get; }
     public ConcurrentDictionary<string, PlayerState> Players { get; } = new();
-    public HashSet<GridCell> PaintedCells { get; } = new();
+    public GameMap Map { get; } = new();
+    public IReadOnlySet<GridCell> PaintedCells => Map.PaintedCells;
     public int PlayerCount => Players.Count;
 
     public PlayerState AddPlayer(ClientSession session, string name)
     {
-        if (!TryAddPlayer(session, name))
+        if (!TryAddPlayer(session, name, out var player) || player is null)
         {
             throw new InvalidOperationException($"Room '{Id}' is full.");
         }
 
-        return Players[session.PlayerId];
+        return player;
     }
 
     public bool TryAddPlayer(ClientSession session, string name)
     {
+        return TryAddPlayer(session, name, out _);
+    }
+
+    private bool TryAddPlayer(ClientSession session, string name, out PlayerState? player)
+    {
         ArgumentNullException.ThrowIfNull(session);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        player = null;
         lock (_playersLock)
         {
             if (Players.Count >= MaximumPlayers)
@@ -62,18 +71,20 @@ public sealed class GameRoom : IDisposable
                 return false;
             }
 
-            var player = new PlayerState(session.PlayerId, name);
-            if (!Players.TryAdd(player.Id, player))
+            var newPlayer = new PlayerState(session.PlayerId, name);
+            if (!Players.TryAdd(newPlayer.Id, newPlayer))
             {
-                throw new InvalidOperationException($"Player '{player.Id}' is already in room '{Id}'.");
+                throw new InvalidOperationException($"Player '{newPlayer.Id}' is already in room '{Id}'.");
             }
 
-            if (!_sessions.TryAdd(player.Id, session))
+            if (!_sessions.TryAdd(newPlayer.Id, session))
             {
-                Players.TryRemove(player.Id, out _);
-                throw new InvalidOperationException($"Session for player '{player.Id}' is already in room '{Id}'.");
+                Players.TryRemove(newPlayer.Id, out _);
+                throw new InvalidOperationException(
+                    $"Session for player '{newPlayer.Id}' is already in room '{Id}'.");
             }
 
+            player = newPlayer;
             return true;
         }
     }
@@ -116,53 +127,21 @@ public sealed class GameRoom : IDisposable
 
     private async Task UpdateGameStateAsync(CancellationToken cancellationToken)
     {
-        foreach (var player in Players.Values)
+        var players = Players.Values.ToList();
+        foreach (var player in _collisionDetector.UpdatePositions(players, Map))
         {
-            PaintedCells.Add(new GridCell(player.X, player.Y));
-        }
-
-        foreach (var player in Players.Values)
-        {
-            var wasFinished = player.IsFinished;
-            MovePlayer(player);
-            if (!wasFinished && player.IsFinished)
-            {
-                SaveScore(player);
-            }
-        }
-
-        foreach (var player in Players.Values)
-        {
-            PaintedCells.Add(new GridCell(player.X, player.Y));
+            SaveScore(player);
         }
 
         CheckWinCondition();
-
-        var statePayload = new GameStatePayload
-        {
-            Tick = Interlocked.Increment(ref _tick),
-            Players = Players.Values.Select(player => new PlayerStatePayload
-            {
-                Id = player.Id,
-                X = player.X,
-                Y = player.Y,
-                Color = player.Color,
-                Direction = player.Direction.ToString(),
-                IsDead = player.IsDead
-            }).ToArray(),
-            // A future delta protocol could send only cells added since the previous tick.
-            PaintedCells = PaintedCells.Select(cell => new PaintedCellPayload
-            {
-                X = cell.X,
-                Y = cell.Y
-            }).ToArray()
-        };
 
         var stateMessage = new NetworkMessage
         {
             Type = "GAME_STATE",
             GameId = Id,
-            Payload = JsonSerializer.SerializeToElement(statePayload, PayloadJsonOptions)
+            Payload = JsonSerializer.SerializeToElement(
+                _gameStateBuilder.Build(players, Map, Interlocked.Increment(ref _tick)),
+                PayloadJsonOptions)
         };
 
         await BroadcastToRoom(stateMessage, cancellationToken).ConfigureAwait(false);
@@ -186,7 +165,7 @@ public sealed class GameRoom : IDisposable
         }
 
         var winner = survivingPlayers[0];
-        winner.Score = PaintedCells.Count;
+        winner.Score = Map.PaintedCellCount;
         winner.Direction = Direction.None;
         winner.IsFinished = true;
         SaveScore(winner);
@@ -226,68 +205,6 @@ public sealed class GameRoom : IDisposable
         await Task.WhenAll(sendTasks).ConfigureAwait(false);
     }
 
-    private void MovePlayer(PlayerState player)
-    {
-        if (player.IsFinished || player.IsDead)
-        {
-            return;
-        }
-
-        var nextX = player.X;
-        var nextY = player.Y;
-        var isMoving = true;
-
-        switch (player.Direction)
-        {
-            case Direction.Up:
-                nextY--;
-                break;
-            case Direction.Down:
-                nextY++;
-                break;
-            case Direction.Left:
-                nextX--;
-                break;
-            case Direction.Right:
-                nextX++;
-                break;
-            case Direction.None:
-                isMoving = false;
-                break;
-            default:
-                player.Direction = Direction.None;
-                return;
-        }
-
-        if (nextX < 0 || nextX >= MapWidth || nextY < 0 || nextY >= MapHeight)
-        {
-            MarkPlayerDead(player);
-            return;
-        }
-
-        if ((nextX != player.X || nextY != player.Y)
-            && PaintedCells.Contains(new GridCell(nextX, nextY)))
-        {
-            MarkPlayerDead(player);
-            return;
-        }
-
-        player.X = nextX;
-        player.Y = nextY;
-        if (isMoving)
-        {
-            player.Score++;
-        }
-    }
-
-    private static void MarkPlayerDead(PlayerState player)
-    {
-        player.Direction = Direction.None;
-        player.IsFinished = true;
-        player.IsDead = true;
-        player.Color = "#808080";
-    }
-
     private async Task SendStateAsync(
         ClientSession session,
         NetworkMessage message,
@@ -322,29 +239,4 @@ public sealed class GameRoom : IDisposable
             _loopCancellation.Cancel();
         }
     }
-
-    public readonly record struct GridCell(int X, int Y);
-}
-
-public sealed class GameStatePayload
-{
-    public long Tick { get; init; }
-    public IReadOnlyList<PlayerStatePayload> Players { get; init; } = Array.Empty<PlayerStatePayload>();
-    public IReadOnlyList<PaintedCellPayload> PaintedCells { get; init; } = Array.Empty<PaintedCellPayload>();
-}
-
-public sealed class PlayerStatePayload
-{
-    public string Id { get; init; } = string.Empty;
-    public int X { get; init; }
-    public int Y { get; init; }
-    public string Color { get; init; } = string.Empty;
-    public string Direction { get; init; } = string.Empty;
-    public bool IsDead { get; init; }
-}
-
-public sealed class PaintedCellPayload
-{
-    public int X { get; init; }
-    public int Y { get; init; }
 }
