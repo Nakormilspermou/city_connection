@@ -120,6 +120,9 @@ public sealed class GameServer : IDisposable
             case MessageType.GetScores:
                 await HandleGetScoresAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
+            case MessageType.GameListRequest:
+                await HandleGameListRequestAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
             default:
                 await SendErrorAsync(session, message, "Unknown message type.", cancellationToken)
                     .ConfigureAwait(false);
@@ -226,6 +229,26 @@ public sealed class GameServer : IDisposable
                 RequestId = request.RequestId,
                 PlayerId = session.PlayerId,
                 Payload = JsonSerializer.SerializeToElement(new { scores })
+            },
+            cancellationToken);
+    }
+
+    private Task HandleGameListRequestAsync(
+        ClientSession session,
+        NetworkMessage request,
+        CancellationToken cancellationToken)
+    {
+        return SendJsonAsync(
+            session,
+            new NetworkMessage
+            {
+                Type = MessageType.GameListResponse,
+                RequestId = request.RequestId,
+                PlayerId = session.PlayerId,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    rooms = RoomManager.GetAllRoomsInfo()
+                })
             },
             cancellationToken);
     }
@@ -339,8 +362,14 @@ public sealed class GameServer : IDisposable
             return;
         }
 
+        if (!room.TryAddPlayer(session, session.PlayerName))
+        {
+            await SendErrorAsync(session, message, "The room is full.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
         RemovePlayerFromRoom(session);
-        room.AddPlayer(session, session.PlayerName);
         session.RoomId = room.Id;
 
         await SendJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);

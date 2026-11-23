@@ -8,9 +8,11 @@ public sealed class GameRoom : IDisposable
 {
     public const int MapWidth = 40;
     public const int MapHeight = 40;
+    public const int MaximumPlayers = 4;
 
     private readonly CancellationTokenSource _loopCancellation = new();
     private readonly object _loopLock = new();
+    private readonly object _playersLock = new();
     private readonly object _scoreLock = new();
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ScoreManager _scoreManager;
@@ -36,33 +38,55 @@ public sealed class GameRoom : IDisposable
     public string Id { get; }
     public ConcurrentDictionary<string, PlayerState> Players { get; } = new();
     public HashSet<GridCell> PaintedCells { get; } = new();
+    public int PlayerCount => Players.Count;
 
     public PlayerState AddPlayer(ClientSession session, string name)
+    {
+        if (!TryAddPlayer(session, name))
+        {
+            throw new InvalidOperationException($"Room '{Id}' is full.");
+        }
+
+        return Players[session.PlayerId];
+    }
+
+    public bool TryAddPlayer(ClientSession session, string name)
     {
         ArgumentNullException.ThrowIfNull(session);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var player = new PlayerState(session.PlayerId, name);
-        if (!Players.TryAdd(player.Id, player))
+        lock (_playersLock)
         {
-            throw new InvalidOperationException($"Player '{player.Id}' is already in room '{Id}'.");
-        }
+            if (Players.Count >= MaximumPlayers)
+            {
+                return false;
+            }
 
-        if (!_sessions.TryAdd(player.Id, session))
-        {
-            Players.TryRemove(player.Id, out _);
-            throw new InvalidOperationException($"Session for player '{player.Id}' is already in room '{Id}'.");
-        }
+            var player = new PlayerState(session.PlayerId, name);
+            if (!Players.TryAdd(player.Id, player))
+            {
+                throw new InvalidOperationException($"Player '{player.Id}' is already in room '{Id}'.");
+            }
 
-        return player;
+            if (!_sessions.TryAdd(player.Id, session))
+            {
+                Players.TryRemove(player.Id, out _);
+                throw new InvalidOperationException($"Session for player '{player.Id}' is already in room '{Id}'.");
+            }
+
+            return true;
+        }
     }
 
     public bool RemovePlayer(string playerId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
 
-        _sessions.TryRemove(playerId, out _);
-        return Players.TryRemove(playerId, out _);
+        lock (_playersLock)
+        {
+            _sessions.TryRemove(playerId, out _);
+            return Players.TryRemove(playerId, out _);
+        }
     }
 
     public Task StartLoopAsync()

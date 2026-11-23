@@ -34,6 +34,15 @@ public sealed class GameRoomManager : IDisposable
         return _rooms.TryGetValue(id, out var room) ? room : null;
     }
 
+    public IReadOnlyList<GameRoomInfo> GetAllRoomsInfo()
+    {
+        return _rooms.Values
+            .Select(room => new GameRoomInfo(room.Id, room.PlayerCount, GameRoom.MaximumPlayers))
+            .Where(room => room.PlayerCount > 0)
+            .OrderBy(room => room.RoomId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
     public GameRoom GetOrCreateRoom(string? id = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -75,3 +84,5 @@ public sealed class GameRoomManager : IDisposable
         _rooms.Clear();
     }
 }
+
+public sealed record GameRoomInfo(string RoomId, int PlayerCount, int MaxPlayers);
