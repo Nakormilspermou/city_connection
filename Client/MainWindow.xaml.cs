@@ -165,6 +165,36 @@ public partial class MainWindow : Window
         await RequestRoomListAsync();
     }
 
+    private async void CreateGameButton_Click(object sender, RoutedEventArgs e)
+    {
+        var client = _client;
+        if (!_isAuthenticated || client is null || !client.IsConnected)
+        {
+            SetStatus("Подключитесь и войдите, чтобы создать игру.",
+                isConnected: client?.IsConnected == true);
+            return;
+        }
+
+        CreateGameButton.IsEnabled = false;
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "GAME_JOIN",
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+            SetStatus("Запрос на создание игры отправлен.", isConnected: true);
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            CreateGameButton.IsEnabled = true;
+            client.Disconnect();
+            SetStatus($"Не удалось создать игру: {exception.Message}", isConnected: false);
+        }
+    }
+
     private async void ReturnToLobbyButton_Click(object sender, RoutedEventArgs e)
     {
         var client = _client;
@@ -302,6 +332,7 @@ public partial class MainWindow : Window
             _isInGame = true;
             _hasShownDeathMessage = false;
             _gameId = message.GameId;
+            CreateGameButton.IsEnabled = true;
             DeathActionsPanel.Visibility = Visibility.Collapsed;
             LobbyScreen.Visibility = Visibility.Collapsed;
             GameScreen.Visibility = Visibility.Visible;
@@ -351,6 +382,11 @@ public partial class MainWindow : Window
                 && message.Payload.TryGetProperty("error", out var errorValue)
                 ? errorValue.GetString()
                 : null;
+            if (LobbyScreen.IsVisible)
+            {
+                CreateGameButton.IsEnabled = _client?.IsConnected == true;
+            }
+
             SetStatus(error ?? "Сервер отклонил запрос.", isConnected: true);
         }
     }

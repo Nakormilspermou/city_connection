@@ -247,7 +247,8 @@
                                 Background="#53657D"
                                 Click="RefreshRoomsButton_Click" />
                         <Button x:Name="CreateGameButton"
-                                Content="Создать новую игру" />
+                                Content="Создать новую игру"
+                                Click="CreateGameButton_Click" />
                     </DockPanel>
                 </Grid>
             </Border>
