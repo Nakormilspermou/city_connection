@@ -10,6 +10,8 @@ public sealed class GameServer : IDisposable
     private const string AuthLoginMessage = "AUTH_LOGIN";
     private const string GameJoinMessage = "GAME_JOIN";
     private const string LeaveRoomMessage = "LEAVE_ROOM";
+    private const string SwitchFloorUpMessage = "SWITCH_FLOOR_UP";
+    private const string SwitchFloorDownMessage = "SWITCH_FLOOR_DOWN";
     private const string CarInputMessage = "CAR_INPUT";
     private const string ChatSendMessage = "CHAT_SEND";
 
@@ -119,6 +121,12 @@ public sealed class GameServer : IDisposable
                 break;
             case LeaveRoomMessage:
                 await HandleLeaveRoomAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
+            case SwitchFloorUpMessage:
+                await HandleSwitchFloorAsync(session, message, 1, cancellationToken).ConfigureAwait(false);
+                break;
+            case SwitchFloorDownMessage:
+                await HandleSwitchFloorAsync(session, message, -1, cancellationToken).ConfigureAwait(false);
                 break;
             case CarInputMessage:
                 await HandleCarInputAsync(session, message, cancellationToken).ConfigureAwait(false);
@@ -404,6 +412,36 @@ public sealed class GameServer : IDisposable
         }
 
         await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
+    }
+
+    private async Task HandleSwitchFloorAsync(
+        ClientSession session,
+        NetworkMessage message,
+        int floorDelta,
+        CancellationToken cancellationToken)
+    {
+        if (!session.IsAuthenticated)
+        {
+            await SendErrorAsync(session, message, "Authenticate before switching floors.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(session.RoomId)
+            || RoomManager.GetRoom(session.RoomId) is not { } room)
+        {
+            await SendErrorAsync(session, message, "Join a room before switching floors.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (!await room.ChangePlayerFloorAsync(session.PlayerId, floorDelta).ConfigureAwait(false))
+        {
+            var error = floorDelta < 0
+                ? "The player is not in the room or is already on the lowest floor."
+                : "The player is not in the room or cannot switch to a higher floor.";
+            await SendErrorAsync(session, message, error, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task HandleCarInputAsync(

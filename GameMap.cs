@@ -46,7 +46,7 @@ public sealed class GameMap
         return x >= 0 && x < Width && y >= 0 && y < Height;
     }
 
-    public bool PaintCell(int x, int y)
+    public bool PaintCell(int x, int y, int floor)
     {
         if (!IsInsideBounds(x, y))
         {
@@ -55,19 +55,23 @@ public sealed class GameMap
                 $"Cell ({x}, {y}) is outside the {Width}x{Height} map.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(floor);
+
         lock (_paintedCellsLock)
         {
-            return _paintedCells.Add(new GridCell(x, y));
+            return _paintedCells.Add(new GridCell(x, y, floor));
         }
     }
 
-    public bool IsPainted(int x, int y)
+    public bool IsPainted(int x, int y, int floor)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(floor);
+
         lock (_paintedCellsLock)
         {
-            return _paintedCells.Contains(new GridCell(x, y));
+            return _paintedCells.Contains(new GridCell(x, y, floor));
         }
     }
 }
 
-public readonly record struct GridCell(int X, int Y);
+public readonly record struct GridCell(int X, int Y, int Floor);

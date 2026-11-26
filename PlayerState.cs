@@ -27,6 +27,7 @@ public sealed class PlayerState
     public string Name { get; set; }
     public int X { get; set; }
     public int Y { get; set; }
+    public int Floor { get; set; }
     public Direction Direction { get; set; } = Direction.None;
     public bool IsFinished { get; set; }
     public bool IsDead { get; set; }

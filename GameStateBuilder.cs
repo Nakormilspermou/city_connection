@@ -15,6 +15,7 @@ public sealed class GameStateBuilder
                 Id = player.Id,
                 X = player.X,
                 Y = player.Y,
+                Floor = player.Floor,
                 Color = player.Color,
                 Direction = player.Direction.ToString(),
                 IsDead = player.IsDead
@@ -23,7 +24,8 @@ public sealed class GameStateBuilder
                 .Select(cell => new PaintedCellPayload
                 {
                     X = cell.X,
-                    Y = cell.Y
+                    Y = cell.Y,
+                    Floor = cell.Floor
                 })
                 .ToArray()
         };
@@ -42,6 +44,7 @@ public sealed class PlayerStatePayload
     public string Id { get; init; } = string.Empty;
     public int X { get; init; }
     public int Y { get; init; }
+    public int Floor { get; init; }
     public string Color { get; init; } = string.Empty;
     public string Direction { get; init; } = string.Empty;
     public bool IsDead { get; init; }
@@ -51,4 +54,5 @@ public sealed class PaintedCellPayload
 {
     public int X { get; init; }
     public int Y { get; init; }
+    public int Floor { get; init; }
 }

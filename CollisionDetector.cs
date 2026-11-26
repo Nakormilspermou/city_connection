@@ -9,7 +9,7 @@ public sealed class CollisionDetector
 
         foreach (var player in players)
         {
-            map.PaintCell(player.X, player.Y);
+            map.PaintCell(player.X, player.Y, player.Floor);
         }
 
         var deadPlayers = new List<PlayerState>();
@@ -47,7 +47,7 @@ public sealed class CollisionDetector
             }
 
             if (!map.IsInsideBounds(nextX, nextY)
-                || (isMoving && map.IsPainted(nextX, nextY)))
+                || (isMoving && map.IsPainted(nextX, nextY, player.Floor)))
             {
                 MarkPlayerDead(player);
                 deadPlayers.Add(player);
@@ -64,7 +64,7 @@ public sealed class CollisionDetector
 
         foreach (var player in players)
         {
-            map.PaintCell(player.X, player.Y);
+            map.PaintCell(player.X, player.Y, player.Floor);
         }
 
         return deadPlayers;

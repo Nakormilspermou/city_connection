@@ -165,6 +165,36 @@ public sealed class GameRoom : IDisposable
         }
     }
 
+    public async Task<bool> ChangePlayerFloorAsync(string playerId, int floorDelta)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
+        if (floorDelta is not (-1 or 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(floorDelta));
+        }
+
+        await _stateBroadcastLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!Players.TryGetValue(playerId, out var player)
+                || player.IsDead
+                || player.IsFinished
+                || (floorDelta < 0 && player.Floor == 0)
+                || (floorDelta > 0 && player.Floor == int.MaxValue))
+            {
+                return false;
+            }
+
+            player.Floor += floorDelta;
+            await BroadcastGameStateAsync(CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _stateBroadcastLock.Release();
+        }
+    }
+
     private Task BroadcastGameStateAsync(CancellationToken cancellationToken)
     {
         var stateMessage = new NetworkMessage
