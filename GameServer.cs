@@ -9,6 +9,7 @@ public sealed class GameServer : IDisposable
 {
     private const string AuthLoginMessage = "AUTH_LOGIN";
     private const string GameJoinMessage = "GAME_JOIN";
+    private const string LeaveRoomMessage = "LEAVE_ROOM";
     private const string CarInputMessage = "CAR_INPUT";
     private const string ChatSendMessage = "CHAT_SEND";
 
@@ -86,11 +87,16 @@ public sealed class GameServer : IDisposable
         {
             Console.Error.WriteLine($"Connection ended for {session.PlayerId}: {exception.Message}");
         }
+        catch (ObjectDisposedException exception)
+        {
+            Console.Error.WriteLine($"Connection closed for {session.PlayerId}: {exception.Message}");
+        }
         finally
         {
-            RemovePlayerFromRoom(session);
+            await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
             RemoveActivePlayerName(session);
             _sessions.TryRemove(session.PlayerId, out _);
+            session.Disconnect();
             session.Dispose();
             Console.WriteLine($"Client disconnected: {session.PlayerId}");
         }
@@ -110,6 +116,9 @@ public sealed class GameServer : IDisposable
                 break;
             case GameJoinMessage:
                 await HandleGameJoinAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
+            case LeaveRoomMessage:
+                await HandleLeaveRoomAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
             case CarInputMessage:
                 await HandleCarInputAsync(session, message, cancellationToken).ConfigureAwait(false);
@@ -369,10 +378,32 @@ public sealed class GameServer : IDisposable
             return;
         }
 
-        RemovePlayerFromRoom(session);
+        await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
         session.RoomId = room.Id;
 
         await SendJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task HandleLeaveRoomAsync(
+        ClientSession session,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (!session.IsAuthenticated)
+        {
+            await SendErrorAsync(session, message, "Authenticate before leaving a room.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(session.RoomId))
+        {
+            await SendErrorAsync(session, message, "Join a room before sending LEAVE_ROOM.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
     }
 
     private async Task HandleCarInputAsync(
@@ -462,13 +493,14 @@ public sealed class GameServer : IDisposable
         return Task.Run(() => session.SendAsync(message, cancellationToken), cancellationToken);
     }
 
-    private void RemovePlayerFromRoom(ClientSession session)
+    private async Task RemovePlayerFromRoomAsync(ClientSession session)
     {
         var roomId = session.RoomId;
         session.RoomId = null;
         if (!string.IsNullOrWhiteSpace(roomId))
         {
-            RoomManager.GetRoom(roomId)?.RemovePlayer(session.PlayerId);
+            await RoomManager.RemovePlayerFromRoom(roomId, session.PlayerId)
+                .ConfigureAwait(false);
         }
     }
 

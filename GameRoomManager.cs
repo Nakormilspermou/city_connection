@@ -55,6 +55,15 @@ public sealed class GameRoomManager : IDisposable
         return _rooms.GetOrAdd(id, roomId => new GameRoom(roomId, ScoreManager));
     }
 
+    public async Task<bool> RemovePlayerFromRoom(string roomId, string playerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(roomId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
+
+        return _rooms.TryGetValue(roomId, out var room)
+            && await room.RemovePlayerAsync(playerId).ConfigureAwait(false);
+    }
+
     public bool RemoveRoom(string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);

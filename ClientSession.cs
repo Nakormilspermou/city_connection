@@ -6,6 +6,7 @@ public sealed class ClientSession : IDisposable
 {
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private bool _disposed;
+    private int _disconnectCalled;
 
     public ClientSession(Socket socket)
     {
@@ -88,6 +89,29 @@ public sealed class ClientSession : IDisposable
         }
     }
 
+    public void Disconnect()
+    {
+        if (Interlocked.Exchange(ref _disconnectCalled, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Socket.Shutdown(SocketShutdown.Both);
+        }
+        catch (SocketException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            Socket.Close();
+        }
+    }
+
     private async ValueTask<bool> ReceiveExactlyAsync(
         Memory<byte> destination,
         CancellationToken cancellationToken)
@@ -125,7 +149,7 @@ public sealed class ClientSession : IDisposable
         }
 
         _disposed = true;
-        Socket.Dispose();
+        Disconnect();
         _sendLock.Dispose();
     }
 }

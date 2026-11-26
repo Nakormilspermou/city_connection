@@ -14,6 +14,7 @@ public sealed class GameRoom : IDisposable
     private readonly object _loopLock = new();
     private readonly object _playersLock = new();
     private readonly object _scoreLock = new();
+    private readonly SemaphoreSlim _stateBroadcastLock = new(1, 1);
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ScoreManager _scoreManager;
     private readonly CollisionDetector _collisionDetector = new();
@@ -127,24 +128,58 @@ public sealed class GameRoom : IDisposable
 
     private async Task UpdateGameStateAsync(CancellationToken cancellationToken)
     {
-        var players = Players.Values.ToList();
-        foreach (var player in _collisionDetector.UpdatePositions(players, Map))
+        await _stateBroadcastLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            SaveScore(player);
+            var players = Players.Values.ToList();
+            foreach (var player in _collisionDetector.UpdatePositions(players, Map))
+            {
+                SaveScore(player);
+            }
+
+            CheckWinCondition();
+            await BroadcastGameStateAsync(cancellationToken).ConfigureAwait(false);
         }
+        finally
+        {
+            _stateBroadcastLock.Release();
+        }
+    }
 
-        CheckWinCondition();
+    public async Task<bool> RemovePlayerAsync(string playerId)
+    {
+        await _stateBroadcastLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!RemovePlayer(playerId))
+            {
+                return false;
+            }
 
+            await BroadcastGameStateAsync(CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _stateBroadcastLock.Release();
+        }
+    }
+
+    private Task BroadcastGameStateAsync(CancellationToken cancellationToken)
+    {
         var stateMessage = new NetworkMessage
         {
             Type = "GAME_STATE",
             GameId = Id,
             Payload = JsonSerializer.SerializeToElement(
-                _gameStateBuilder.Build(players, Map, Interlocked.Increment(ref _tick)),
+                _gameStateBuilder.Build(
+                    Players.Values.ToList(),
+                    Map,
+                    Interlocked.Increment(ref _tick)),
                 PayloadJsonOptions)
         };
 
-        await BroadcastToRoom(stateMessage, cancellationToken).ConfigureAwait(false);
+        return BroadcastToRoom(stateMessage, cancellationToken);
     }
 
     public bool CheckWinCondition()
