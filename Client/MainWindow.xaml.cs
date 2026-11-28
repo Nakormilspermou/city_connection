@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -22,6 +23,7 @@ public partial class MainWindow : Window
     private bool _isInGame;
     private bool _isAuthenticated;
     private bool _isAuthenticating;
+    private bool _isJoiningRoom;
     private bool _hasShownDeathMessage;
     private string? _gameId;
     private string? _playerId;
@@ -167,6 +169,11 @@ public partial class MainWindow : Window
 
     private async void CreateGameButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isJoiningRoom)
+        {
+            return;
+        }
+
         var client = _client;
         if (!_isAuthenticated || client is null || !client.IsConnected)
         {
@@ -175,7 +182,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        CreateGameButton.IsEnabled = false;
+        _isJoiningRoom = true;
+        SetStatus("Создание новой игры...", isConnected: true);
         try
         {
             await client.SendAsync(new NetworkMessage
@@ -189,9 +197,45 @@ public partial class MainWindow : Window
             exception is SocketException or IOException or InvalidOperationException
             or ObjectDisposedException)
         {
-            CreateGameButton.IsEnabled = true;
+            _isJoiningRoom = false;
             client.Disconnect();
             SetStatus($"Не удалось создать игру: {exception.Message}", isConnected: false);
+        }
+    }
+
+    private async void RoomListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (RoomListBox.SelectedItem is not GameRoomListItem room || _isJoiningRoom)
+        {
+            return;
+        }
+
+        var client = _client;
+        if (!_isAuthenticated || client is null || !client.IsConnected)
+        {
+            SetStatus("Подключитесь и войдите, чтобы присоединиться к комнате.",
+                isConnected: client?.IsConnected == true);
+            return;
+        }
+
+        _isJoiningRoom = true;
+        SetStatus($"Подключение к комнате {room.RoomId}...", isConnected: true);
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "GAME_JOIN",
+                GameId = room.RoomId,
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            _isJoiningRoom = false;
+            client.Disconnect();
+            SetStatus($"Не удалось присоединиться к комнате: {exception.Message}", isConnected: false);
         }
     }
 
@@ -330,8 +374,12 @@ public partial class MainWindow : Window
         else if (message.Type == "GAME_JOINED")
         {
             _isInGame = true;
+            _isJoiningRoom = false;
             _hasShownDeathMessage = false;
             _gameId = message.GameId;
+            RoomListBox.IsEnabled = true;
+            RoomListBox.SelectedItem = null;
+            RefreshRoomsButton.IsEnabled = true;
             CreateGameButton.IsEnabled = true;
             DeathActionsPanel.Visibility = Visibility.Collapsed;
             LobbyScreen.Visibility = Visibility.Collapsed;
@@ -384,7 +432,8 @@ public partial class MainWindow : Window
                 : null;
             if (LobbyScreen.IsVisible)
             {
-                CreateGameButton.IsEnabled = _client?.IsConnected == true;
+                _isJoiningRoom = false;
+                RoomListBox.SelectedItem = null;
             }
 
             SetStatus(error ?? "Сервер отклонил запрос.", isConnected: true);
@@ -527,6 +576,10 @@ public partial class MainWindow : Window
             ? System.Windows.Media.Brushes.ForestGreen
             : System.Windows.Media.Brushes.Gray;
         JoinButton.IsEnabled = isConnected && !_isAuthenticated && !_isAuthenticating;
+        var canUseLobbyControls = isConnected && _isAuthenticated && !_isJoiningRoom;
+        RoomListBox.IsEnabled = canUseLobbyControls;
+        CreateGameButton.IsEnabled = canUseLobbyControls;
+        RefreshRoomsButton.IsEnabled = canUseLobbyControls;
         ChatInputTextBox.IsEnabled = isConnected && _isInGame;
         ChatSendButton.IsEnabled = isConnected && _isInGame;
     }
