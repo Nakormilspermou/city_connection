@@ -18,6 +18,7 @@ public sealed class PlayerStatePayload
     public string Color { get; set; } = "#FFFFFF";
     public string Direction { get; set; } = string.Empty;
     public bool IsDead { get; set; }
+    public int? Score { get; set; }
 }
 
 public sealed class PaintedCellPayload

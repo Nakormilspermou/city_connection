@@ -377,6 +377,7 @@ public partial class MainWindow : Window
             _isJoiningRoom = false;
             _hasShownDeathMessage = false;
             _gameId = message.GameId;
+            CurrentScoreTextBlock.Text = "Счёт: —";
             RoomListBox.IsEnabled = true;
             RoomListBox.SelectedItem = null;
             RefreshRoomsButton.IsEnabled = true;
@@ -548,13 +549,23 @@ public partial class MainWindow : Window
         ArgumentNullException.ThrowIfNull(state);
         _gameBoardRenderer.Update(state);
 
-        if (_playerId is null || _hasShownDeathMessage)
+        if (_playerId is null)
         {
             return;
         }
 
         var currentPlayer = state.Players.FirstOrDefault(player =>
             string.Equals(player.Id, _playerId, StringComparison.Ordinal));
+        if (currentPlayer?.Score is int score)
+        {
+            CurrentScoreTextBlock.Text = $"Счёт: {score}";
+        }
+
+        if (_hasShownDeathMessage)
+        {
+            return;
+        }
+
         if (currentPlayer?.IsDead == true)
         {
             _isInGame = false;
