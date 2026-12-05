@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Shapes;
 using CityConnection;
 
@@ -10,11 +11,23 @@ namespace CityConnection.Client;
 public partial class MainWindow : Window
 {
     private const int ServerPort = 5000;
+    private static readonly JsonSerializerOptions PayloadJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     private NetworkClient? _client;
+    private readonly GameBoardRenderer _gameBoardRenderer;
 
     public MainWindow()
     {
         InitializeComponent();
+        _gameBoardRenderer = new GameBoardRenderer
+        {
+            Width = 400,
+            Height = 400
+        };
+        GameCanvas.Children.Add(_gameBoardRenderer);
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
@@ -134,7 +147,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (message.Type == "AUTH_RESULT")
+        if (message.Type == "GAME_STATE")
+        {
+            var state = message.Payload.Deserialize<GameStatePayload>(PayloadJsonOptions)
+                ?? throw new JsonException("GAME_STATE payload was empty.");
+            UpdateGameState(state);
+        }
+        else if (message.Type == "AUTH_RESULT")
         {
             var success = message.Payload.ValueKind == JsonValueKind.Object
                 && message.Payload.TryGetProperty("success", out var successValue)
@@ -162,6 +181,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private void UpdateGameState(GameStatePayload state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        _gameBoardRenderer.Update(state);
+    }
+
     private void SetStatus(string text, bool isConnected)
     {
         StatusText.Text = text;
@@ -175,5 +200,72 @@ public partial class MainWindow : Window
     {
         _client?.Dispose();
         base.OnClosed(e);
+    }
+
+    private sealed class GameBoardRenderer : FrameworkElement
+    {
+        private const double CellSize = 10;
+        private static readonly Brush PaintedCellBrush = CreateFrozenBrush(Color.FromRgb(51, 51, 51));
+        private GameStatePayload _state = new();
+
+        public void Update(GameStatePayload state)
+        {
+            _state = state;
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext drawingContext)
+        {
+            base.OnRender(drawingContext);
+            drawingContext.DrawRectangle(Brushes.White, null, new Rect(0, 0, Width, Height));
+
+            foreach (var cell in _state.PaintedCells)
+            {
+                drawingContext.DrawRectangle(
+                    PaintedCellBrush,
+                    null,
+                    new Rect(cell.X * CellSize, cell.Y * CellSize, CellSize, CellSize));
+            }
+
+            foreach (var player in _state.Players)
+            {
+                var brush = player.IsDead
+                    ? Brushes.Gray
+                    : CreatePlayerBrush(player.Color);
+                var center = new Point(
+                    (player.X + 0.5) * CellSize,
+                    (player.Y + 0.5) * CellSize);
+
+                if (player.Floor != 0)
+                {
+                    drawingContext.PushOpacity(0.4);
+                }
+
+                drawingContext.DrawEllipse(brush, null, center, 4, 4);
+
+                if (player.Floor != 0)
+                {
+                    drawingContext.Pop();
+                }
+            }
+        }
+
+        private static Brush CreatePlayerBrush(string color)
+        {
+            var parsedColor = ColorConverter.ConvertFromString(color);
+            if (parsedColor is not Color playerColor)
+            {
+                throw new FormatException($"Invalid player color: {color}.");
+            }
+
+            return CreateFrozenBrush(playerColor);
+        }
+
+        private static SolidColorBrush CreateFrozenBrush(Color color)
+        {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
+        }
     }
 }
