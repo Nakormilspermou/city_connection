@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using CityConnection;
@@ -18,6 +19,8 @@ public partial class MainWindow : Window
 
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
+    private bool _isInGame;
+    private string? _gameId;
 
     public MainWindow()
     {
@@ -169,6 +172,9 @@ public partial class MainWindow : Window
         }
         else if (message.Type == "GAME_JOINED")
         {
+            _isInGame = true;
+            _gameId = message.GameId;
+            GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
         }
         else if (message.Type == "ERROR")
@@ -178,6 +184,52 @@ public partial class MainWindow : Window
                 ? errorValue.GetString()
                 : null;
             SetStatus(error ?? "Сервер отклонил запрос.", isConnected: true);
+        }
+    }
+
+    private async void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        var direction = e.Key switch
+        {
+            Key.Up => "Up",
+            Key.Down => "Down",
+            Key.Left => "Left",
+            Key.Right => "Right",
+            _ => null
+        };
+        if (direction is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (e.IsRepeat)
+        {
+            return;
+        }
+
+        var client = _client;
+        if (!_isInGame || client is null || !client.IsConnected)
+        {
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "CAR_INPUT",
+                GameId = _gameId,
+                Payload = JsonSerializer.SerializeToElement(new { direction })
+            });
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException)
+        {
+            client.Disconnect();
+            _isInGame = false;
+            _gameId = null;
+            SetStatus($"Не удалось отправить управление: {exception.Message}", isConnected: false);
         }
     }
 
