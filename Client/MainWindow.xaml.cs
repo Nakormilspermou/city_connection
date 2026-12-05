@@ -20,6 +20,7 @@ public partial class MainWindow : Window
 
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
+    private readonly Dictionary<string, string> _playerNames = new(StringComparer.Ordinal);
     private bool _isInGame;
     private bool _isAuthenticated;
     private bool _isAuthenticating;
@@ -62,6 +63,7 @@ public partial class MainWindow : Window
             _hasShownDeathMessage = false;
             _gameId = null;
             _playerId = null;
+            _playerNames.Clear();
             client.OnMessageReceived += message =>
                 Dispatcher.InvokeAsync(() => HandleMessage(client, message));
             JoinButton.IsEnabled = true;
@@ -364,6 +366,13 @@ public partial class MainWindow : Window
             {
                 _isAuthenticated = true;
                 _playerId = message.PlayerId;
+                var playerName = GetStringProperty(message.Payload, "playerName")
+                    ?? NicknameTextBox.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(_playerId))
+                {
+                    _playerNames[_playerId] = playerName;
+                }
+
                 GameScreen.Visibility = Visibility.Collapsed;
                 DeathActionsPanel.Visibility = Visibility.Collapsed;
                 LobbyScreen.Visibility = Visibility.Visible;
@@ -419,6 +428,11 @@ public partial class MainWindow : Window
             {
                 SetStatus("Получено некорректное сообщение чата.", isConnected: true);
                 return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(message.PlayerId))
+            {
+                _playerNames[message.PlayerId] = sender;
             }
 
             ChatHistoryListBox.Items.Add($"[{sender}]: {text}");
@@ -548,6 +562,10 @@ public partial class MainWindow : Window
     {
         ArgumentNullException.ThrowIfNull(state);
         _gameBoardRenderer.Update(state);
+        PlayersListBox.ItemsSource = state.Players.Select(player => new PlayerListItem(
+            GetPlayerDisplayName(player),
+            player.IsDead ? Brushes.Gray : GameBoardRenderer.CreatePlayerBrush(player.Color)))
+            .ToArray();
 
         if (_playerId is null)
         {
@@ -578,6 +596,22 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
+    }
+
+    private string GetPlayerDisplayName(PlayerStatePayload player)
+    {
+        if (!string.IsNullOrWhiteSpace(player.Name))
+        {
+            return player.Name;
+        }
+
+        if (!string.IsNullOrWhiteSpace(player.Id)
+            && _playerNames.TryGetValue(player.Id, out var playerName))
+        {
+            return playerName;
+        }
+
+        return player.Id;
     }
 
     private void SetStatus(string text, bool isConnected)
@@ -620,6 +654,8 @@ public partial class MainWindow : Window
         public string PlayerName { get; set; } = string.Empty;
         public int Score { get; set; }
     }
+
+    private sealed record PlayerListItem(string Name, Brush Color);
 
     private sealed class GameListResponsePayload
     {
@@ -685,7 +721,7 @@ public partial class MainWindow : Window
             }
         }
 
-        private static Brush CreatePlayerBrush(string color)
+        public static Brush CreatePlayerBrush(string color)
         {
             var parsedColor = ColorConverter.ConvertFromString(color);
             if (parsedColor is not Color playerColor)
