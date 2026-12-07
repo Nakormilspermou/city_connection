@@ -1,6 +1,8 @@
 # Папки сборки (бинарные файлы)
 [Bb]in/
 [Oo]bj/
+Client/bin/
+Client/obj/
 
 # Кэш и настройки Visual Studio
 .vs/
