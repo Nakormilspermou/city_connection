@@ -50,6 +50,8 @@ public partial class MainWindow : Window
             await client.ConnectAsync(address, ServerPort);
             _client?.Dispose();
             _client = client;
+            _isInGame = false;
+            _gameId = null;
             client.OnMessageReceived += message =>
                 Dispatcher.InvokeAsync(() => HandleMessage(client, message));
             JoinButton.IsEnabled = true;
@@ -177,6 +179,20 @@ public partial class MainWindow : Window
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
         }
+        else if (message.Type == "CHAT_MESSAGE")
+        {
+            var sender = GetStringProperty(message.Payload, "sender");
+            var text = GetStringProperty(message.Payload, "text");
+            if (string.IsNullOrWhiteSpace(sender) || string.IsNullOrWhiteSpace(text))
+            {
+                SetStatus("Получено некорректное сообщение чата.", isConnected: true);
+                return;
+            }
+
+            ChatHistoryListBox.Items.Add($"[{sender}]: {text}");
+            ChatHistoryListBox.ScrollIntoView(
+                ChatHistoryListBox.Items[ChatHistoryListBox.Items.Count - 1]);
+        }
         else if (message.Type == "ERROR")
         {
             var error = message.Payload.ValueKind == JsonValueKind.Object
@@ -187,8 +203,65 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ChatSendButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SendChatMessageAsync();
+    }
+
+    private async void ChatInputTextBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        await SendChatMessageAsync();
+    }
+
+    private async Task SendChatMessageAsync()
+    {
+        var text = ChatInputTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        var client = _client;
+        if (!_isInGame || client is null || !client.IsConnected)
+        {
+            SetStatus("Войдите в игру, чтобы отправлять сообщения.", isConnected: false);
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "CHAT_SEND",
+                GameId = _gameId,
+                Payload = JsonSerializer.SerializeToElement(new { text })
+            });
+            ChatInputTextBox.Clear();
+            ChatInputTextBox.Focus();
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException)
+        {
+            client.Disconnect();
+            _isInGame = false;
+            _gameId = null;
+            SetStatus($"Не удалось отправить сообщение: {exception.Message}", isConnected: false);
+        }
+    }
+
     private async void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.OriginalSource is System.Windows.Controls.TextBox)
+        {
+            return;
+        }
+
         var direction = e.Key switch
         {
             Key.Up => "Up",
@@ -246,6 +319,17 @@ public partial class MainWindow : Window
             ? System.Windows.Media.Brushes.ForestGreen
             : System.Windows.Media.Brushes.Gray;
         JoinButton.IsEnabled = isConnected;
+        ChatInputTextBox.IsEnabled = isConnected && _isInGame;
+        ChatSendButton.IsEnabled = isConnected && _isInGame;
+    }
+
+    private static string? GetStringProperty(JsonElement payload, string propertyName)
+    {
+        return payload.ValueKind == JsonValueKind.Object
+            && payload.TryGetProperty(propertyName, out var value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
     }
 
     protected override void OnClosed(EventArgs e)

@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="City Connection"
         Width="940"
-        Height="660"
+        Height="720"
         MinWidth="800"
-        MinHeight="560"
+        MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Focusable="True"
         PreviewKeyDown="Window_KeyDown"
@@ -96,6 +96,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="170" />
                     </Grid.RowDefinitions>
                     <StackPanel Margin="0,0,0,12">
                         <TextBlock Text="Игровое поле"
@@ -115,6 +116,44 @@
                                 Background="#F8FAFC"
                                 ClipToBounds="True" />
                     </Viewbox>
+                    <Border Grid.Row="2"
+                            Margin="0,12,0,0"
+                            Padding="12"
+                            Background="#F8FAFC"
+                            CornerRadius="8"
+                            BorderBrush="#E1E7F0"
+                            BorderThickness="1">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Чат"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="#34445C" />
+                            <ListBox x:Name="ChatHistoryListBox"
+                                     Grid.Row="1"
+                                     Margin="0,8,0,8"
+                                     Background="White"
+                                     BorderBrush="#D6DEEA"
+                                     BorderThickness="1"
+                                     FontSize="13" />
+                            <DockPanel Grid.Row="2">
+                                <Button x:Name="ChatSendButton"
+                                        Width="100"
+                                        Margin="8,0,0,0"
+                                        DockPanel.Dock="Right"
+                                        Content="Отправить"
+                                        IsEnabled="False"
+                                        Click="ChatSendButton_Click" />
+                                <TextBox x:Name="ChatInputTextBox"
+                                         IsEnabled="False"
+                                         KeyDown="ChatInputTextBox_KeyDown" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>
