@@ -114,6 +114,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void ScoresButton_Click(object sender, RoutedEventArgs e)
+    {
+        var client = _client;
+        if (client is null || !client.IsConnected)
+        {
+            SetStatus("Сначала подключитесь к серверу.", isConnected: false);
+            return;
+        }
+
+        try
+        {
+            await client.SendAsync(new NetworkMessage
+            {
+                Type = "GET_SCORES",
+                Payload = JsonSerializer.SerializeToElement(new { })
+            });
+            SetStatus("Запрос таблицы рекордов отправлен.", isConnected: true);
+        }
+        catch (Exception exception) when (
+            exception is SocketException or IOException or InvalidOperationException
+            or ObjectDisposedException)
+        {
+            client.Disconnect();
+            SetStatus($"Не удалось запросить таблицу рекордов: {exception.Message}", isConnected: false);
+        }
+    }
+
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
     {
         try
@@ -178,6 +205,13 @@ public partial class MainWindow : Window
             _gameId = message.GameId;
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
+        }
+        else if (message.Type == "SCORES_LIST")
+        {
+            var scores = message.Payload.Deserialize<ScoresListPayload>(PayloadJsonOptions)
+                ?? throw new JsonException("SCORES_LIST payload was empty.");
+            ScoresDataGrid.ItemsSource = null;
+            ScoresDataGrid.ItemsSource = scores.Scores;
         }
         else if (message.Type == "CHAT_MESSAGE")
         {
@@ -336,6 +370,17 @@ public partial class MainWindow : Window
     {
         _client?.Dispose();
         base.OnClosed(e);
+    }
+
+    private sealed class ScoresListPayload
+    {
+        public List<ScoreEntryPayload> Scores { get; set; } = new();
+    }
+
+    private sealed class ScoreEntryPayload
+    {
+        public string PlayerName { get; set; } = string.Empty;
+        public int Score { get; set; }
     }
 
     private sealed class GameBoardRenderer : FrameworkElement
