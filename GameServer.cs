@@ -63,7 +63,7 @@ public sealed class GameServer : IDisposable
         _ = room.StartLoopAsync();
         return room;
     }
-
+//HandleClientAsync. обработка одного клиента
     private async Task HandleClientAsync(ClientSession session, CancellationToken cancellationToken)
     {
         try
@@ -103,7 +103,7 @@ public sealed class GameServer : IDisposable
             Console.WriteLine($"Client disconnected: {session.PlayerId}");
         }
     }
-
+//andleMessageAsync. маршрутизация сообщений
     private async ValueTask HandleMessageAsync(
         ClientSession session,
         NetworkMessage message,
@@ -146,7 +146,7 @@ public sealed class GameServer : IDisposable
                 break;
         }
     }
-
+//HandleAuthLoginAsync. авторизация игрока
     private async Task HandleAuthLoginAsync(
         ClientSession session,
         NetworkMessage message,
@@ -200,7 +200,7 @@ public sealed class GameServer : IDisposable
             error: null,
             cancellationToken).ConfigureAwait(false);
     }
-
+//SendAuthResultAsync. ответ на авторизацию
     private static Task SendAuthResultAsync(
         ClientSession session,
         NetworkMessage request,
@@ -224,7 +224,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken);
     }
-
+//HandleGetScoresAsync. отправка таблицы рекордов
     private Task HandleGetScoresAsync(
         ClientSession session,
         NetworkMessage request,
@@ -249,7 +249,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken);
     }
-
+//HandleGameListRequestAsync. список комнат
     private Task HandleGameListRequestAsync(
         ClientSession session,
         NetworkMessage request,
@@ -269,7 +269,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken);
     }
-
+//HandleChatSendAsync. обработка сообщения в чат
     private async Task HandleChatSendAsync(
         ClientSession session,
         NetworkMessage message,
@@ -315,7 +315,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken).ConfigureAwait(false);
     }
-
+//BroadcastToRoom. рассылка в комнату
     private Task BroadcastToRoom(
         string roomId,
         NetworkMessage message,
@@ -327,7 +327,7 @@ public sealed class GameServer : IDisposable
 
         return Task.WhenAll(sendTasks);
     }
-
+//SendToSessionAsync. безопасная отправка одному игроку
     private static async Task SendToSessionAsync(
         ClientSession session,
         NetworkMessage message,
@@ -347,7 +347,7 @@ public sealed class GameServer : IDisposable
                 $"Could not send {message.Type} to {session.PlayerId}: {exception.Message}");
         }
     }
-
+//RemoveActivePlayerName. освобождение никнейма
     private void RemoveActivePlayerName(ClientSession session)
     {
         if (session.IsAuthenticated
@@ -357,7 +357,7 @@ public sealed class GameServer : IDisposable
             _activePlayerNames.TryRemove(session.PlayerName, out _);
         }
     }
-
+//HandleGameJoinAsync. вход в комнату
     private async Task HandleGameJoinAsync(
         ClientSession session,
         NetworkMessage message,
@@ -391,7 +391,7 @@ public sealed class GameServer : IDisposable
 
         await SendJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);
     }
-
+//HandleLeaveRoomAsync. выход из комнаты
     private async Task HandleLeaveRoomAsync(
         ClientSession session,
         NetworkMessage message,
@@ -413,7 +413,7 @@ public sealed class GameServer : IDisposable
 
         await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
     }
-
+//HandleSwitchFloorAsync. смена яруса
     private async Task HandleSwitchFloorAsync(
         ClientSession session,
         NetworkMessage message,
@@ -443,7 +443,7 @@ public sealed class GameServer : IDisposable
             await SendErrorAsync(session, message, error, cancellationToken).ConfigureAwait(false);
         }
     }
-
+//HandleCarInputAsync. управление машиной
     private async Task HandleCarInputAsync(
         ClientSession session,
         NetworkMessage message,
@@ -469,7 +469,7 @@ public sealed class GameServer : IDisposable
 
         player.Direction = direction;
     }
-
+//SendJoinedAsync. подтверждение входа в комнату
     private async Task SendJoinedAsync(
         ClientSession session,
         GameRoom room,
@@ -493,7 +493,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken).ConfigureAwait(false);
     }
-
+//DeserializePayload<T>. универсальная десериализация payload
     private static T? DeserializePayload<T>(NetworkMessage message)
     {
         if (message.Payload.ValueKind != JsonValueKind.Object)
@@ -503,7 +503,7 @@ public sealed class GameServer : IDisposable
 
         return message.Payload.Deserialize<T>(PayloadJsonOptions);
     }
-
+//SendErrorAsync. отправка ошибки
     private static Task SendErrorAsync(
         ClientSession session,
         NetworkMessage request,
@@ -522,7 +522,7 @@ public sealed class GameServer : IDisposable
             },
             cancellationToken);
     }
-
+//SendJsonAsync. отправка через Task.Run
     private static Task SendJsonAsync(
         ClientSession session,
         NetworkMessage message,
@@ -530,7 +530,7 @@ public sealed class GameServer : IDisposable
     {
         return Task.Run(() => session.SendAsync(message, cancellationToken), cancellationToken);
     }
-
+//RemovePlayerFromRoomAsync. удаление игрока из комнаты
     private async Task RemovePlayerFromRoomAsync(ClientSession session)
     {
         var roomId = session.RoomId;
@@ -541,7 +541,7 @@ public sealed class GameServer : IDisposable
                 .ConfigureAwait(false);
         }
     }
-
+//Dispose. освобождение ресурсов сервера
     public void Dispose()
     {
         if (_disposed)
@@ -558,7 +558,7 @@ public sealed class GameServer : IDisposable
             session.Dispose();
         }
     }
-
+//Вложенные DTO-классы для payload
     private sealed class AuthLoginPayload
     {
         public string? Nickname { get; set; }
