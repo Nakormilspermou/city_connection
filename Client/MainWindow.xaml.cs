@@ -12,6 +12,7 @@ namespace CityConnection.Client;
 
 public partial class MainWindow : Window
 {
+    // Параметры подключения и состояние текущей игровой сессии.
     private const int ServerPort = 5000;
     private static readonly JsonSerializerOptions PayloadJsonOptions = new()
     {
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
     private string? _gameId;
     private string? _playerId;
 
+    // Инициализация окна и игрового поля.
     public MainWindow()
     {
         InitializeComponent();
@@ -40,6 +42,7 @@ public partial class MainWindow : Window
         GameCanvas.Children.Add(_gameBoardRenderer);
     }
 
+    // Подключение к серверу и авторизация игрока.
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
     {
         if (!IPAddress.TryParse(IpAddressTextBox.Text.Trim(), out var address))
@@ -128,6 +131,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // Таблица рекордов и действия в лобби.
     private async void ScoresButton_Click(object sender, RoutedEventArgs e)
     {
         var client = _client;
@@ -303,6 +307,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // Получение и обработка сообщений сервера.
     private async Task ObserveReceiveLoopAsync(NetworkClient client)
     {
         try
@@ -455,6 +460,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // Игровое управление и чат.
     private async void ChatSendButton_Click(object sender, RoutedEventArgs e)
     {
         await SendChatMessageAsync();
@@ -558,6 +564,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // Обновление игрового состояния и реакция на окончание игры.
     private void UpdateGameState(GameStatePayload state)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -614,6 +621,7 @@ public partial class MainWindow : Window
         return player.Id;
     }
 
+    // Общие методы обновления интерфейса и чтения полей JSON.
     private void SetStatus(string text, bool isConnected)
     {
         StatusText.Text = text;
@@ -638,12 +646,14 @@ public partial class MainWindow : Window
                 : null;
     }
 
+    // Освобождение сетевых ресурсов при закрытии окна.
     protected override void OnClosed(EventArgs e)
     {
         _client?.Dispose();
         base.OnClosed(e);
     }
 
+    // Модели данных для ответов сервера.
     private sealed class ScoresListPayload
     {
         public List<ScoreEntryPayload> Scores { get; set; } = new();
@@ -673,6 +683,7 @@ public partial class MainWindow : Window
         }
     }
 
+    // Отрисовка игрового поля и машин игроков.
     private sealed class GameBoardRenderer : FrameworkElement
     {
         private const double CellSize = 10;
