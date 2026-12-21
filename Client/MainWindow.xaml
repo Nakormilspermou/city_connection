@@ -184,7 +184,9 @@
                                                          Height="10"
                                                          Margin="0,0,7,0"
                                                          VerticalAlignment="Center"
-                                                         Fill="{Binding Color}" />
+                                                         Fill="{Binding Color}"
+                                                         Stroke="#718096"
+                                                         StrokeThickness="1" />
                                                 <TextBlock Text="{Binding Name}"
                                                            VerticalAlignment="Center"
                                                            TextWrapping="Wrap" />
