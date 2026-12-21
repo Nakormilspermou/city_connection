@@ -7,7 +7,7 @@ public sealed class GameMap
 
     private readonly object _paintedCellsLock = new();
     private readonly HashSet<GridCell> _paintedCells = new();
-
+//Конструктор и свойства
     public GameMap(int width = DefaultWidth, int height = DefaultHeight)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
@@ -40,12 +40,12 @@ public sealed class GameMap
             }
         }
     }
-
+//Проверка границ
     public bool IsInsideBounds(int x, int y)
     {
         return x >= 0 && x < Width && y >= 0 && y < Height;
     }
-
+//Проверка, закрашена ли клетка
     public bool PaintCell(int x, int y, int floor)
     {
         if (!IsInsideBounds(x, y))
@@ -62,7 +62,7 @@ public sealed class GameMap
             return _paintedCells.Add(new GridCell(x, y, floor));
         }
     }
-
+//GridCell. структура клетки
     public bool IsPainted(int x, int y, int floor)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(floor);
