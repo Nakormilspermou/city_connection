@@ -29,6 +29,7 @@ public sealed class GameRoom : IDisposable
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
+//Конструктор и свойства
 
     public GameRoom(string id, ScoreManager? scoreManager = null)
     {
@@ -43,7 +44,7 @@ public sealed class GameRoom : IDisposable
     public GameMap Map { get; } = new();
     public IReadOnlySet<GridCell> PaintedCells => Map.PaintedCells;
     public int PlayerCount => Players.Count;
-
+//Добавление игрока
     public PlayerState AddPlayer(ClientSession session, string name)
     {
         if (!TryAddPlayer(session, name, out var player) || player is null)
@@ -89,7 +90,7 @@ public sealed class GameRoom : IDisposable
             return true;
         }
     }
-
+//Удаление игрока
     public bool RemovePlayer(string playerId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
@@ -100,7 +101,7 @@ public sealed class GameRoom : IDisposable
             return Players.TryRemove(playerId, out _);
         }
     }
-
+//Запуск и остановка цикла
     public Task StartLoopAsync()
     {
         lock (_loopLock)
@@ -117,7 +118,7 @@ public sealed class GameRoom : IDisposable
             _loopCancellation.Cancel();
         }
     }
-
+//Игровой цикл
     private async Task RunLoopAsync(CancellationToken cancellationToken)
     {
         try
@@ -133,7 +134,7 @@ public sealed class GameRoom : IDisposable
         {
         }
     }
-
+//UpdateGameStateAsync. один шаг игры (тик)
     private async Task UpdateGameStateAsync(CancellationToken cancellationToken)
     {
         await _stateBroadcastLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -153,7 +154,7 @@ public sealed class GameRoom : IDisposable
             _stateBroadcastLock.Release();
         }
     }
-
+//RemovePlayerAsync. удаление игрока с рассылкой
     public async Task<bool> RemovePlayerAsync(string playerId)
     {
         await _stateBroadcastLock.WaitAsync().ConfigureAwait(false);
@@ -172,7 +173,7 @@ public sealed class GameRoom : IDisposable
             _stateBroadcastLock.Release();
         }
     }
-
+//ChangePlayerFloorAsync. смена яруса
     public async Task<bool> ChangePlayerFloorAsync(string playerId, int floorDelta)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
@@ -202,7 +203,7 @@ public sealed class GameRoom : IDisposable
             _stateBroadcastLock.Release();
         }
     }
-
+//BroadcastGameStateAsync. сборка и рассылка GAME_STATE
     private Task BroadcastGameStateAsync(CancellationToken cancellationToken)
     {
         var stateMessage = new NetworkMessage
@@ -219,7 +220,7 @@ public sealed class GameRoom : IDisposable
 
         return BroadcastToRoom(stateMessage, cancellationToken);
     }
-
+//CheckWinCondition. проверка условия победы
     public bool CheckWinCondition()
     {
         if (Players.Count < 2 || Volatile.Read(ref _gameEnded) != 0)
@@ -244,7 +245,7 @@ public sealed class GameRoom : IDisposable
         SaveScore(winner);
         return true;
     }
-
+//SaveScore. сохранение очков
     private void SaveScore(PlayerState player)
     {
         lock (_scoreLock)
@@ -268,7 +269,7 @@ public sealed class GameRoom : IDisposable
             }
         }
     }
-
+//BroadcastToRoom. рассылка состояния игрокам комнаты
     private async Task BroadcastToRoom(
         NetworkMessage message,
         CancellationToken cancellationToken)
@@ -277,7 +278,7 @@ public sealed class GameRoom : IDisposable
             .Select(session => SendStateAsync(session, message, cancellationToken));
         await Task.WhenAll(sendTasks).ConfigureAwait(false);
     }
-
+//SendStateAsync. безопасная отправка одному игроку
     private async Task SendStateAsync(
         ClientSession session,
         NetworkMessage message,
