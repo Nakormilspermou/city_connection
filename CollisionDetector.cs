@@ -6,12 +6,12 @@ public sealed class CollisionDetector
     {
         ArgumentNullException.ThrowIfNull(players);
         ArgumentNullException.ThrowIfNull(map);
-
+//Закрашивание текущих позиций (до движения)
         foreach (var player in players)
         {
             map.PaintCell(player.X, player.Y, player.Floor);
         }
-
+//Движение каждого игрока
         var deadPlayers = new List<PlayerState>();
         foreach (var player in players)
         {
@@ -61,7 +61,7 @@ public sealed class CollisionDetector
                 player.Score++;
             }
         }
-
+//Закрашивание новых позиций (после движения)
         foreach (var player in players)
         {
             map.PaintCell(player.X, player.Y, player.Floor);
@@ -69,7 +69,7 @@ public sealed class CollisionDetector
 
         return deadPlayers;
     }
-
+//пометка игрока мертвым
     private static void MarkPlayerDead(PlayerState player)
     {
         player.Direction = Direction.None;
