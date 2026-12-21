@@ -49,6 +49,13 @@ public sealed class GameRoomManager : IDisposable
 
         if (string.IsNullOrWhiteSpace(id))
         {
+            var availableRoom = _rooms.Values
+                .FirstOrDefault(room => room.PlayerCount < GameRoom.MaximumPlayers);
+            if (availableRoom is not null)
+            {
+                return availableRoom;
+            }
+
             return CreateRoom();
         }
 
@@ -60,8 +67,19 @@ public sealed class GameRoomManager : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(roomId);
         ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
 
-        return _rooms.TryGetValue(roomId, out var room)
-            && await room.RemovePlayerAsync(playerId).ConfigureAwait(false);
+        if (!_rooms.TryGetValue(roomId, out var room))
+        {
+            return false;
+        }
+
+        var removed = await room.RemovePlayerAsync(playerId).ConfigureAwait(false);
+        if (removed && room.PlayerCount == 0)
+        {
+            room.Stop();
+            _rooms.TryRemove(roomId, out _);
+        }
+
+        return removed;
     }
 
     public bool RemoveRoom(string id)

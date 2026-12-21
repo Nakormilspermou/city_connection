@@ -110,6 +110,14 @@ public sealed class GameRoom : IDisposable
         }
     }
 
+    public void Stop()
+    {
+        lock (_loopLock)
+        {
+            _loopCancellation.Cancel();
+        }
+    }
+
     private async Task RunLoopAsync(CancellationToken cancellationToken)
     {
         try
@@ -301,7 +309,7 @@ public sealed class GameRoom : IDisposable
             }
 
             _disposed = true;
-            _loopCancellation.Cancel();
+            Stop();
         }
     }
 }
