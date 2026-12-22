@@ -29,7 +29,7 @@ public partial class MainWindow
             _isInGame = false;
             _isAuthenticated = false;
             _isAuthenticating = false;
-            _hasShownDeathMessage = false;
+            _hasShownGameResult = false;
             _gameId = null;
             _playerId = null;
             _playerNames.Clear();

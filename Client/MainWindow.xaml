@@ -86,6 +86,47 @@
                             Margin="0,10,0,0"
                             Content="Таблица рекордов"
                             Click="ScoresButton_Click" />
+                    <Button x:Name="AchievementsButton"
+                            Margin="0,10,0,0"
+                            Content="Достижения"
+                            Click="AchievementsButton_Click" />
+                    <ListBox x:Name="AchievementsListBox"
+                             Height="170"
+                             Margin="0,10,0,0"
+                             Visibility="Collapsed"
+                             Background="White"
+                             BorderBrush="#D6DEEA"
+                             BorderThickness="1"
+                             FontSize="13">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="4">
+                                    <TextBlock Text="{Binding Name}"
+                                               FontWeight="SemiBold"
+                                               Foreground="#34445C" />
+                                    <TextBlock Margin="0,2,0,0"
+                                               Text="{Binding Description}"
+                                               Foreground="#718096"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Margin="0,2,0,0"
+                                               FontSize="11">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Text" Value="Не получено" />
+                                                <Setter Property="Foreground" Value="#718096" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsUnlocked}" Value="True">
+                                                        <Setter Property="Text" Value="Получено" />
+                                                        <Setter Property="Foreground" Value="#23804B" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <DataGrid x:Name="ScoresDataGrid"
                               Height="170"
                               Margin="0,10,0,0"
@@ -139,7 +180,7 @@
                                        FontWeight="Bold"
                                        Foreground="#1F2D43" />
                             <TextBlock Margin="0,3,0,0"
-                                       Text="Карта 40 × 40 · размер клетки 10 px"
+                                       Text="Щёлкните по полю и управляйте стрелками · карта 40 × 40"
                                        FontSize="13"
                                        Foreground="#718096" />
                         </StackPanel>
@@ -235,25 +276,33 @@
                             </DockPanel>
                         </Grid>
                     </Border>
-                    <Border Grid.RowSpan="3"
+                    <Border x:Name="GameResultPanel"
+                            Grid.RowSpan="3"
                             Panel.ZIndex="1"
+                            Width="320"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
-                            Padding="20"
+                            Padding="24"
                             Background="White"
-                            CornerRadius="10"
-                            BorderBrush="#E1E7F0"
+                            CornerRadius="12"
+                            BorderBrush="#D6DEEA"
                             BorderThickness="1"
-                            Visibility="Collapsed"
-                            x:Name="DeathActionsPanel">
+                            Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Margin="0,0,0,12"
-                                       Text="Игра окончена"
-                                       FontSize="18"
+                            <TextBlock x:Name="GameResultTitleTextBlock"
+                                       FontSize="21"
                                        FontWeight="Bold"
-                                       Foreground="#A32626"
-                                       HorizontalAlignment="Center" />
+                                       Foreground="#1F2D43"
+                                       TextAlignment="Center" />
+                            <TextBlock x:Name="GameResultDetailsTextBlock"
+                                       Margin="0,8,0,20"
+                                       FontSize="14"
+                                       Foreground="#596579"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap" />
                             <Button x:Name="ReturnToLobbyButton"
+                                    Height="44"
+                                    HorizontalContentAlignment="Center"
                                     Content="Вернуться в лобби"
                                     Click="ReturnToLobbyButton_Click" />
                         </StackPanel>

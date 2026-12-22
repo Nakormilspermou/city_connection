@@ -1,0 +1,97 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+
+namespace CityConnection.Client;
+
+public sealed class AchievementManager
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true
+    };
+
+    private readonly string _filePath;
+
+    public AchievementManager(string? filePath = null)
+    {
+        _filePath = filePath is null
+            ? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "CityConnection",
+                "achievements.json")
+            : Path.GetFullPath(filePath);
+
+        Achievements = new ObservableCollection<Achievement>(CreateCatalog());
+    }
+
+    public ObservableCollection<Achievement> Achievements { get; }
+
+    public void Load()
+    {
+        if (!File.Exists(_filePath))
+        {
+            Save();
+            return;
+        }
+
+        var json = File.ReadAllText(_filePath);
+        var savedAchievements = JsonSerializer.Deserialize<List<Achievement>>(json, JsonOptions)
+            ?? throw new JsonException("Achievement data was empty.");
+        if (savedAchievements.Any(achievement =>
+            achievement is null || string.IsNullOrWhiteSpace(achievement.Name)))
+        {
+            throw new JsonException("Achievement data contained an invalid entry.");
+        }
+
+        if (savedAchievements
+            .GroupBy(achievement => achievement.Name, StringComparer.OrdinalIgnoreCase)
+            .Any(group => group.Count() > 1))
+        {
+            throw new JsonException("Achievement data contained duplicate entries.");
+        }
+
+        var unlockedByName = savedAchievements.ToDictionary(
+            achievement => achievement.Name,
+            achievement => achievement.IsUnlocked,
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var achievement in Achievements)
+        {
+            achievement.IsUnlocked = unlockedByName.TryGetValue(achievement.Name, out var isUnlocked)
+                && isUnlocked;
+        }
+    }
+
+    public void Save()
+    {
+        var directory = Path.GetDirectoryName(_filePath)
+            ?? throw new InvalidOperationException("Achievement file path has no parent directory.");
+        Directory.CreateDirectory(directory);
+        var json = JsonSerializer.Serialize(Achievements, JsonOptions);
+        File.WriteAllText(_filePath, json);
+    }
+
+    private static List<Achievement> CreateCatalog()
+    {
+        return
+        [
+            new Achievement
+            {
+                Name = "Первая победа",
+                Description = "Одержите первую победу."
+            },
+            new Achievement
+            {
+                Name = "Художник",
+                Description = "Закрасьте 50 клеток за матч."
+            },
+            new Achievement
+            {
+                Name = "Новичок",
+                Description = "Впервые войдите в игровую комнату."
+            }
+        ];
+    }
+}

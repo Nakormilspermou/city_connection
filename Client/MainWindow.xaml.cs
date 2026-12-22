@@ -21,12 +21,14 @@ public partial class MainWindow : Window
 
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
+    private readonly AchievementManager _achievementManager;
     private readonly Dictionary<string, string> _playerNames = new(StringComparer.Ordinal);
     private bool _isInGame;
     private bool _isAuthenticated;
     private bool _isAuthenticating;
     private bool _isJoiningRoom;
-    private bool _hasShownDeathMessage;
+    private bool _hasShownGameResult;
+    private bool _canSaveAchievements;
     private string? _gameId;
     private string? _playerId;
 
@@ -34,6 +36,24 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _achievementManager = new AchievementManager();
+        AchievementsListBox.ItemsSource = _achievementManager.Achievements;
+        try
+        {
+            _achievementManager.Load();
+            _canSaveAchievements = true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            MessageBox.Show(
+                this,
+                $"Не удалось загрузить достижения: {exception.Message}",
+                "Достижения",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+
         _gameBoardRenderer = new GameBoardRenderer
         {
             Width = 400,
@@ -114,7 +134,7 @@ public partial class MainWindow : Window
                 }
 
                 GameScreen.Visibility = Visibility.Collapsed;
-                DeathActionsPanel.Visibility = Visibility.Collapsed;
+                GameResultPanel.Visibility = Visibility.Collapsed;
                 LobbyScreen.Visibility = Visibility.Visible;
                 SetStatus("Вы вошли. Выберите комнату или создайте игру.", isConnected: true);
                 _ = RequestRoomListAsync();
@@ -124,14 +144,14 @@ public partial class MainWindow : Window
         {
             _isInGame = true;
             _isJoiningRoom = false;
-            _hasShownDeathMessage = false;
+            _hasShownGameResult = false;
             _gameId = message.GameId;
             CurrentScoreTextBlock.Text = "Счёт: —";
             RoomListBox.IsEnabled = true;
             RoomListBox.SelectedItem = null;
             RefreshRoomsButton.IsEnabled = true;
             CreateGameButton.IsEnabled = true;
-            DeathActionsPanel.Visibility = Visibility.Collapsed;
+            GameResultPanel.Visibility = Visibility.Collapsed;
             LobbyScreen.Visibility = Visibility.Collapsed;
             GameScreen.Visibility = Visibility.Visible;
             GameCanvas.Focus();
@@ -321,22 +341,26 @@ public partial class MainWindow : Window
             CurrentScoreTextBlock.Text = $"Счёт: {score}";
         }
 
-        if (_hasShownDeathMessage)
+        if (_hasShownGameResult)
         {
             return;
         }
 
-        if (currentPlayer?.IsDead == true)
+        if (currentPlayer is not null)
         {
-            _isInGame = false;
-            DeathActionsPanel.Visibility = Visibility.Visible;
-            _hasShownDeathMessage = true;
-            MessageBox.Show(
-                this,
-                "Вы врезались! Игра окончена",
-                "Игра окончена",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            var hasLost = currentPlayer.IsDead;
+            var hasWon = !hasLost && state.Players.Any(player => player.IsDead);
+            if (hasLost || hasWon)
+            {
+                _isInGame = false;
+                _hasShownGameResult = true;
+                GameResultTitleTextBlock.Text = hasWon ? "Победа!" : "Поражение";
+                GameResultDetailsTextBlock.Text = hasWon
+                    ? "Соперник врезался. Вы можете вернуться в лобби."
+                    : "Вы врезались. Матч окончен.";
+                GameResultPanel.Visibility = Visibility.Visible;
+                SetStatus(hasWon ? "Вы победили." : "Матч окончен.", isConnected: true);
+            }
         }
     }
 
@@ -384,6 +408,24 @@ public partial class MainWindow : Window
     // Освобождение сетевых ресурсов при закрытии окна.
     protected override void OnClosed(EventArgs e)
     {
+        if (_canSaveAchievements)
+        {
+            try
+            {
+                _achievementManager.Save();
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Не удалось сохранить достижения: {exception.Message}",
+                    "Достижения",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
         _client?.Dispose();
         base.OnClosed(e);
     }

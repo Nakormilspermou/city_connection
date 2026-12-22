@@ -11,6 +11,8 @@ public partial class MainWindow
     // Таблица рекордов и действия в лобби.
     private async void ScoresButton_Click(object sender, RoutedEventArgs e)
     {
+        AchievementsListBox.Visibility = Visibility.Collapsed;
+
         var client = _client;
         if (client is null || !client.IsConnected)
         {
@@ -150,7 +152,10 @@ public partial class MainWindow
         }
 
         _isInGame = false;
+        _gameId = null;
+        _hasShownGameResult = false;
         GameScreen.Visibility = Visibility.Collapsed;
+        GameResultPanel.Visibility = Visibility.Collapsed;
         LobbyScreen.Visibility = Visibility.Visible;
         SetStatus("Вы вернулись в лобби.", isConnected: true);
         await RequestRoomListAsync();
