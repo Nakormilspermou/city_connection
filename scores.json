@@ -16,6 +16,18 @@
     "score": 144
   },
   {
+    "playerName": "1",
+    "score": 133
+  },
+  {
+    "playerName": "1",
+    "score": 110
+  },
+  {
+    "playerName": "2",
+    "score": 109
+  },
+  {
     "playerName": "3",
     "score": 104
   },
@@ -26,17 +38,5 @@
   {
     "playerName": "Player1",
     "score": 86
-  },
-  {
-    "playerName": "3",
-    "score": 72
-  },
-  {
-    "playerName": "4",
-    "score": 71
-  },
-  {
-    "playerName": "Player2",
-    "score": 29
   }
 ]

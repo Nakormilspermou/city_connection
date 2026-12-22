@@ -282,7 +282,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await client.SendAsync(new NetworkMessage
+            await client.SendUdpAsync(new NetworkMessage
             {
                 Type = "CAR_INPUT",
                 GameId = _gameId,

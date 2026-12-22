@@ -28,6 +28,15 @@ public static class MessageSerializer
 
     public static byte[] Serialize(NetworkMessage message)
     {
+        var payload = SerializeJson(message);
+        var frame = new byte[HeaderSize + payload.Length];
+        BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(0, HeaderSize), payload.Length);
+        payload.CopyTo(frame.AsSpan(HeaderSize));
+        return frame;
+    }
+
+    public static byte[] SerializeJson(NetworkMessage message)
+    {
         ArgumentNullException.ThrowIfNull(message);
 
         if (string.IsNullOrWhiteSpace(message.Type))
@@ -41,10 +50,7 @@ public static class MessageSerializer
             throw new InvalidDataException($"Message exceeds the {MaxMessageSize}-byte limit.");
         }
 
-        var frame = new byte[HeaderSize + payload.Length];
-        BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(0, HeaderSize), payload.Length);
-        payload.CopyTo(frame.AsSpan(HeaderSize));
-        return frame;
+        return payload;
     }
 
     public static NetworkMessage Deserialize(ReadOnlySpan<byte> frame)
@@ -65,7 +71,18 @@ public static class MessageSerializer
             throw new InvalidDataException("Message frame length does not match its header.");
         }
 
-        var message = JsonSerializer.Deserialize<NetworkMessage>(frame[HeaderSize..], JsonOptions)
+        return DeserializeJson(frame[HeaderSize..]);
+    }
+
+    public static NetworkMessage DeserializeJson(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length <= 0 || payload.Length > MaxMessageSize)
+        {
+            throw new InvalidDataException(
+                $"Invalid JSON message length: {payload.Length}.");
+        }
+
+        var message = JsonSerializer.Deserialize<NetworkMessage>(payload, JsonOptions)
             ?? throw new JsonException("Message payload was empty.");
 
         if (string.IsNullOrWhiteSpace(message.Type))

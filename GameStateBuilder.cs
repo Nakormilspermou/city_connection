@@ -1,5 +1,5 @@
 namespace CityConnection;
-
+//сборка состояния
 public sealed class GameStateBuilder
 {
     public GameStatePayload Build(IReadOnlyList<PlayerState> players, GameMap map, long tick = 0)
@@ -31,14 +31,14 @@ public sealed class GameStateBuilder
         };
     }
 }
-
+//корневой DTO
 public sealed class GameStatePayload
 {
     public long Tick { get; init; }
     public IReadOnlyList<PlayerStatePayload> Players { get; init; } = Array.Empty<PlayerStatePayload>();
     public IReadOnlyList<PaintedCellPayload> PaintedCells { get; init; } = Array.Empty<PaintedCellPayload>();
 }
-
+//DTO игрока
 public sealed class PlayerStatePayload
 {
     public string Id { get; init; } = string.Empty;
@@ -49,7 +49,7 @@ public sealed class PlayerStatePayload
     public string Direction { get; init; } = string.Empty;
     public bool IsDead { get; init; }
 }
-
+//DTO клетки
 public sealed class PaintedCellPayload
 {
     public int X { get; init; }

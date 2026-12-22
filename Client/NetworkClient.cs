@@ -8,13 +8,17 @@ namespace CityConnection.Client;
 public sealed class NetworkClient : IDisposable
 {
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly SemaphoreSlim _udpSendLock = new(1, 1);
     private readonly CancellationTokenSource _disconnectCancellation = new();
     private Socket? _socket;
+    private Socket? _udpSocket;
+    private string? _playerId;
     private bool _disposed;
 
     public event Action<NetworkMessage>? OnMessageReceived;
 
     public bool IsConnected => Volatile.Read(ref _socket) is not null;
+    public string? PlayerId => Volatile.Read(ref _playerId);
 
     public async Task ConnectAsync(
         IPAddress address,
@@ -34,16 +38,59 @@ public sealed class NetworkClient : IDisposable
         }
 
         var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        var udpSocket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
         try
         {
+            await udpSocket.ConnectAsync(new IPEndPoint(address, port), cancellationToken);
             await socket.ConnectAsync(new IPEndPoint(address, port), cancellationToken);
             ObjectDisposedException.ThrowIf(_disposed, this);
             Volatile.Write(ref _socket, socket);
+            Volatile.Write(ref _udpSocket, udpSocket);
         }
         catch
         {
             socket.Dispose();
+            udpSocket.Dispose();
             throw;
+        }
+    }
+
+    public async Task SendUdpAsync(
+        NetworkMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(message);
+
+        if (!message.Type.Equals("CAR_INPUT", StringComparison.OrdinalIgnoreCase)
+            && !message.Type.Equals("CHAT_SEND", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                "UDP transport supports only CAR_INPUT and CHAT_SEND.");
+        }
+
+        var udpSocket = Volatile.Read(ref _udpSocket)
+            ?? throw new InvalidOperationException("The UDP client is not connected.");
+        var playerId = PlayerId
+            ?? throw new InvalidOperationException("The client is not authenticated.");
+        message.PlayerId = playerId;
+        var datagram = MessageSerializer.SerializeJson(message);
+
+        await _udpSendLock.WaitAsync(cancellationToken);
+        try
+        {
+            var sent = await udpSocket.SendAsync(
+                datagram,
+                SocketFlags.None,
+                cancellationToken);
+            if (sent != datagram.Length)
+            {
+                throw new IOException("Socket closed while sending a UDP datagram.");
+            }
+        }
+        finally
+        {
+            _udpSendLock.Release();
         }
     }
 
@@ -114,7 +161,13 @@ public sealed class NetworkClient : IDisposable
                     throw new EndOfStreamException("Server disconnected in the middle of a message.");
                 }
 
-                OnMessageReceived?.Invoke(MessageSerializer.Deserialize(frame));
+                var message = MessageSerializer.Deserialize(frame);
+                if (!string.IsNullOrWhiteSpace(message.PlayerId))
+                {
+                    Volatile.Write(ref _playerId, message.PlayerId);
+                }
+
+                OnMessageReceived?.Invoke(message);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -160,25 +213,31 @@ public sealed class NetworkClient : IDisposable
     {
         _disconnectCancellation.Cancel();
         var socket = Interlocked.Exchange(ref _socket, null);
-        if (socket is null)
+        var udpSocket = Interlocked.Exchange(ref _udpSocket, null);
+        if (socket is null && udpSocket is null)
         {
             return;
         }
 
-        try
+        if (socket is not null)
         {
-            socket.Shutdown(SocketShutdown.Both);
+            try
+            {
+                socket.Shutdown(SocketShutdown.Both);
+            }
+            catch (SocketException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                socket.Dispose();
+            }
         }
-        catch (SocketException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        finally
-        {
-            socket.Dispose();
-        }
+
+        udpSocket?.Dispose();
     }
 
     public void Dispose()
@@ -191,5 +250,7 @@ public sealed class NetworkClient : IDisposable
         _disposed = true;
         Disconnect();
         _disconnectCancellation.Dispose();
+        _sendLock.Dispose();
+        _udpSendLock.Dispose();
     }
 }

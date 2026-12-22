@@ -16,6 +16,7 @@ public sealed class GameServer : IDisposable
     private const string ChatSendMessage = "CHAT_SEND";
 
     private readonly Socket _listener;
+    private readonly UdpServer _udpServer;
     private readonly ConcurrentDictionary<string, ClientSession> _sessions = new();
     private readonly ConcurrentDictionary<string, string> _activePlayerNames =
         new(StringComparer.OrdinalIgnoreCase);
@@ -38,21 +39,44 @@ public sealed class GameServer : IDisposable
         _listener = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         _listener.Bind(new IPEndPoint(address, port));
         _listener.Listen(128);
+        _udpServer = new UdpServer(address, port, HandleUdpMessageAsync);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
         Console.WriteLine($"Listening on {_listener.LocalEndPoint}");
 
+        var udpTask = _udpServer.RunAsync(cancellationToken);
         while (!cancellationToken.IsCancellationRequested)
         {
-            var clientSocket = await _listener.AcceptAsync(cancellationToken).ConfigureAwait(false);
+            var acceptTask = _listener.AcceptAsync(cancellationToken).AsTask();
+            var completedTask = await Task.WhenAny(acceptTask, udpTask).ConfigureAwait(false);
+            if (completedTask == udpTask)
+            {
+                await udpTask.ConfigureAwait(false);
+                return;
+            }
+
+            var clientSocket = await acceptTask.ConfigureAwait(false);
             var session = new ClientSession(clientSocket);
             _sessions[session.PlayerId] = session;
             Console.WriteLine($"Client connected: {session.PlayerId}");
 
             _ = HandleClientAsync(session, cancellationToken);
         }
+    }
+
+    private async Task HandleUdpMessageAsync(
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(message.PlayerId)
+            || !_sessions.TryGetValue(message.PlayerId, out var session))
+        {
+            return;
+        }
+
+        await HandleMessageAsync(session, message, cancellationToken).ConfigureAwait(false);
     }
 
     public GameRoom CreateRoom()
@@ -551,6 +575,7 @@ public sealed class GameServer : IDisposable
 
         _disposed = true;
         _listener.Dispose();
+        _udpServer.Dispose();
         RoomManager.Dispose();
 
         foreach (var session in _sessions.Values)
