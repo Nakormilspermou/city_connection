@@ -18,7 +18,9 @@ public sealed class GameStateBuilder
                 Floor = player.Floor,
                 Color = player.Color,
                 Direction = player.Direction.ToString(),
-                IsDead = player.IsDead
+                IsDead = player.IsDead,
+                IsFinished = player.IsFinished,
+                Score = player.Score
             }).ToArray(),
             PaintedCells = map.PaintedCells
                 .Select(cell => new PaintedCellPayload
@@ -48,6 +50,8 @@ public sealed class PlayerStatePayload
     public string Color { get; init; } = string.Empty;
     public string Direction { get; init; } = string.Empty;
     public bool IsDead { get; init; }
+    public bool IsFinished { get; init; }
+    public int Score { get; init; }
 }
 //DTO клетки
 public sealed class PaintedCellPayload

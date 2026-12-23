@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using CityConnection;
 
 namespace CityConnection.Client;
@@ -22,12 +23,16 @@ public partial class MainWindow : Window
     private NetworkClient? _client;
     private readonly GameBoardRenderer _gameBoardRenderer;
     private readonly AchievementManager _achievementManager;
+    private readonly DispatcherTimer _achievementToastTimer;
+    private readonly Queue<string> _achievementToastQueue = new();
     private readonly Dictionary<string, string> _playerNames = new(StringComparer.Ordinal);
+    private readonly HashSet<(int X, int Y, int Floor)> _paintedCellsThisMatch = new();
     private bool _isInGame;
     private bool _isAuthenticated;
     private bool _isAuthenticating;
     private bool _isJoiningRoom;
     private bool _hasShownGameResult;
+    private bool _hasAwardedArtistThisMatch;
     private bool _canSaveAchievements;
     private string? _gameId;
     private string? _playerId;
@@ -36,6 +41,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _achievementToastTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(4)
+        };
+        _achievementToastTimer.Tick += AchievementToastTimer_Tick;
+
         _achievementManager = new AchievementManager();
         AchievementsListBox.ItemsSource = _achievementManager.Achievements;
         try
@@ -145,6 +156,8 @@ public partial class MainWindow : Window
             _isInGame = true;
             _isJoiningRoom = false;
             _hasShownGameResult = false;
+            _hasAwardedArtistThisMatch = false;
+            _paintedCellsThisMatch.Clear();
             _gameId = message.GameId;
             CurrentScoreTextBlock.Text = "Счёт: —";
             RoomListBox.IsEnabled = true;
@@ -156,6 +169,7 @@ public partial class MainWindow : Window
             GameScreen.Visibility = Visibility.Visible;
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
+            UnlockAchievements("Новичок");
         }
         else if (message.Type == "SCORES_LIST")
         {
@@ -336,11 +350,6 @@ public partial class MainWindow : Window
 
         var currentPlayer = state.Players.FirstOrDefault(player =>
             string.Equals(player.Id, _playerId, StringComparison.Ordinal));
-        if (currentPlayer?.Score is int score)
-        {
-            CurrentScoreTextBlock.Text = $"Счёт: {score}";
-        }
-
         if (_hasShownGameResult)
         {
             return;
@@ -348,8 +357,28 @@ public partial class MainWindow : Window
 
         if (currentPlayer is not null)
         {
+            _paintedCellsThisMatch.Add((currentPlayer.X, currentPlayer.Y, currentPlayer.Floor));
+            var score = currentPlayer.Score ?? _paintedCellsThisMatch.Count;
+            CurrentScoreTextBlock.Text = $"Счёт: {score}";
+
+            var hasWon = state.Players.Count >= 2
+                && !currentPlayer.IsDead
+                && (currentPlayer.IsFinished || state.Players.Count(player => !player.IsDead) == 1);
+            var newlyEligibleAchievements = new List<string>();
+            if (score >= 50 && !_hasAwardedArtistThisMatch)
+            {
+                _hasAwardedArtistThisMatch = true;
+                newlyEligibleAchievements.Add("Художник");
+            }
+
+            if (hasWon)
+            {
+                newlyEligibleAchievements.Add("Первая победа");
+            }
+
+            UnlockAchievements(newlyEligibleAchievements.ToArray());
+
             var hasLost = currentPlayer.IsDead;
-            var hasWon = !hasLost && state.Players.Any(player => player.IsDead);
             if (hasLost || hasWon)
             {
                 _isInGame = false;
@@ -362,6 +391,66 @@ public partial class MainWindow : Window
                 SetStatus(hasWon ? "Вы победили." : "Матч окончен.", isConnected: true);
             }
         }
+    }
+
+    private void UnlockAchievements(params string[] names)
+    {
+        if (!_canSaveAchievements)
+        {
+            return;
+        }
+
+        var unlockedNames = new List<string>();
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                if (_achievementManager.TryUnlock(name))
+                {
+                    unlockedNames.Add(name);
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Не удалось сохранить достижение «{name}»: {exception.Message}",
+                    "Достижения",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        foreach (var name in unlockedNames)
+        {
+            _achievementToastQueue.Enqueue(name);
+        }
+
+        if (unlockedNames.Count > 0 && AchievementToast.Visibility != Visibility.Visible)
+        {
+            ShowNextAchievementToast();
+        }
+    }
+
+    private void AchievementToastTimer_Tick(object? sender, EventArgs e)
+    {
+        _achievementToastTimer.Stop();
+        ShowNextAchievementToast();
+    }
+
+    private void ShowNextAchievementToast()
+    {
+        if (_achievementToastQueue.Count == 0)
+        {
+            AchievementToast.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        AchievementToastNameTextBlock.Text = _achievementToastQueue.Dequeue();
+        AchievementToast.Visibility = Visibility.Visible;
+        _achievementToastTimer.Stop();
+        _achievementToastTimer.Start();
     }
 
     private string GetPlayerDisplayName(PlayerStatePayload player)
@@ -408,6 +497,8 @@ public partial class MainWindow : Window
     // Освобождение сетевых ресурсов при закрытии окна.
     protected override void OnClosed(EventArgs e)
     {
+        _achievementToastTimer.Stop();
+
         if (_canSaveAchievements)
         {
             try
@@ -465,6 +556,8 @@ public partial class MainWindow : Window
     {
         private const double CellSize = 10;
         private static readonly Brush PaintedCellBrush = CreateFrozenBrush(Color.FromRgb(51, 51, 51));
+        private static readonly Pen GridPen = CreateFrozenPen(Color.FromRgb(215, 224, 234), 0.5);
+        private static readonly Brush BoardBrush = CreateFrozenBrush(Color.FromRgb(241, 245, 249));
         private GameStatePayload _state = new();
 
         public void Update(GameStatePayload state)
@@ -476,7 +569,13 @@ public partial class MainWindow : Window
         protected override void OnRender(DrawingContext drawingContext)
         {
             base.OnRender(drawingContext);
-            drawingContext.DrawRectangle(Brushes.White, null, new Rect(0, 0, Width, Height));
+            drawingContext.DrawRectangle(BoardBrush, null, new Rect(0, 0, Width, Height));
+
+            for (var position = 0.0; position <= Width; position += CellSize)
+            {
+                drawingContext.DrawLine(GridPen, new Point(position, 0), new Point(position, Height));
+                drawingContext.DrawLine(GridPen, new Point(0, position), new Point(Width, position));
+            }
 
             foreach (var cell in _state.PaintedCells)
             {
@@ -525,6 +624,13 @@ public partial class MainWindow : Window
             var brush = new SolidColorBrush(color);
             brush.Freeze();
             return brush;
+        }
+
+        private static Pen CreateFrozenPen(Color color, double thickness)
+        {
+            var pen = new Pen(CreateFrozenBrush(color), thickness);
+            pen.Freeze();
+            return pen;
         }
     }
 }

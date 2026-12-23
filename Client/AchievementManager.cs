@@ -28,6 +28,33 @@ public sealed class AchievementManager
 
     public ObservableCollection<Achievement> Achievements { get; }
 
+    public bool TryUnlock(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        var achievement = Achievements.FirstOrDefault(item =>
+            string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException($"Unknown achievement: {name}.", nameof(name));
+        if (achievement.IsUnlocked)
+        {
+            return false;
+        }
+
+        achievement.IsUnlocked = true;
+        try
+        {
+            Save();
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            achievement.IsUnlocked = false;
+            throw;
+        }
+
+        return true;
+    }
+
     public void Load()
     {
         if (!File.Exists(_filePath))
