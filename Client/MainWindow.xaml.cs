@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, string> _playerNames = new(StringComparer.Ordinal);
     private readonly HashSet<(int X, int Y, int Floor)> _paintedCellsThisMatch = new();
     private bool _isInGame;
+    private bool _isSpectating;
     private bool _isAuthenticated;
     private bool _isAuthenticating;
     private bool _isJoiningRoom;
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
         else if (message.Type == "GAME_JOINED")
         {
             _isInGame = true;
+            _isSpectating = false;
             _isJoiningRoom = false;
             _hasShownGameResult = false;
             _hasAwardedArtistThisMatch = false;
@@ -164,12 +166,32 @@ public partial class MainWindow : Window
             RoomListBox.SelectedItem = null;
             RefreshRoomsButton.IsEnabled = true;
             CreateGameButton.IsEnabled = true;
+            SpectatorLeaveButton.Visibility = Visibility.Collapsed;
             GameResultPanel.Visibility = Visibility.Collapsed;
             LobbyScreen.Visibility = Visibility.Collapsed;
             GameScreen.Visibility = Visibility.Visible;
             GameCanvas.Focus();
             SetStatus("Вы вошли в игру.", isConnected: true);
             UnlockAchievements("Новичок");
+        }
+        else if (message.Type == "SPECTATE_JOINED")
+        {
+            _isInGame = true;
+            _isSpectating = true;
+            _isJoiningRoom = false;
+            _hasShownGameResult = false;
+            _gameId = message.GameId;
+            CurrentScoreTextBlock.Text = "Режим зрителя";
+            RoomListBox.IsEnabled = true;
+            RoomListBox.SelectedItem = null;
+            RefreshRoomsButton.IsEnabled = true;
+            CreateGameButton.IsEnabled = true;
+            SpectatorLeaveButton.Visibility = Visibility.Visible;
+            GameResultPanel.Visibility = Visibility.Collapsed;
+            LobbyScreen.Visibility = Visibility.Collapsed;
+            GameScreen.Visibility = Visibility.Visible;
+            GameCanvas.Focus();
+            SetStatus("Вы смотрите игру. Управление отключено.", isConnected: true);
         }
         else if (message.Type == "SCORES_LIST")
         {
@@ -309,7 +331,7 @@ public partial class MainWindow : Window
         }
 
         var client = _client;
-        if (!_isInGame || client is null || !client.IsConnected)
+        if (!_isInGame || _isSpectating || client is null || !client.IsConnected)
         {
             return;
         }

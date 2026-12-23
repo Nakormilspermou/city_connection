@@ -167,6 +167,14 @@
                         <RowDefinition Height="170" />
                     </Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,12">
+                        <Button x:Name="SpectatorLeaveButton"
+                                Width="150"
+                                Margin="8,0,0,0"
+                                DockPanel.Dock="Right"
+                                Content="Выйти из просмотра"
+                                Background="#53657D"
+                                Visibility="Collapsed"
+                                Click="ReturnToLobbyButton_Click" />
                         <TextBlock x:Name="CurrentScoreTextBlock"
                                    DockPanel.Dock="Right"
                                    VerticalAlignment="Center"
@@ -347,8 +355,43 @@
                              Background="#F8FAFC"
                              BorderBrush="#D6DEEA"
                              BorderThickness="1"
-                             FontSize="14"
-                             SelectionChanged="RoomListBox_SelectionChanged" />
+                             FontSize="14">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="82" />
+                                        <ColumnDefinition Width="100" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding RoomId}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#34445C" />
+                                        <StackPanel Margin="0,3,0,0"
+                                                    Orientation="Horizontal">
+                                            <TextBlock Text="Игроков: "
+                                                       Foreground="#718096" />
+                                            <TextBlock Text="{Binding PlayerCount}"
+                                                       Foreground="#718096" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Height="32"
+                                            Padding="6,4"
+                                            Content="Войти"
+                                            Click="JoinRoomButton_Click" />
+                                    <Button Grid.Column="2"
+                                            Height="32"
+                                            Margin="8,0,0,0"
+                                            Padding="6,4"
+                                            Content="Смотреть"
+                                            Background="#53657D"
+                                            Click="SpectateRoomButton_Click" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                     <DockPanel Grid.Row="2" Margin="0,12,0,0">
                         <Button x:Name="RefreshRoomsButton"
                                 Width="170"

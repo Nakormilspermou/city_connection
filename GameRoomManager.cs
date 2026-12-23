@@ -73,7 +73,27 @@ public sealed class GameRoomManager : IDisposable
         }
 
         var removed = await room.RemovePlayerAsync(playerId).ConfigureAwait(false);
-        if (removed && room.PlayerCount == 0)
+        if (removed && room.PlayerCount == 0 && room.SpectatorCount == 0)
+        {
+            room.Stop();
+            _rooms.TryRemove(roomId, out _);
+        }
+
+        return removed;
+    }
+
+    public async Task<bool> RemoveSpectatorFromRoom(string roomId, string playerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(roomId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
+
+        if (!_rooms.TryGetValue(roomId, out var room))
+        {
+            return false;
+        }
+
+        var removed = await room.RemoveSpectatorAsync(playerId).ConfigureAwait(false);
+        if (removed && room.PlayerCount == 0 && room.SpectatorCount == 0)
         {
             room.Stop();
             _rooms.TryRemove(roomId, out _);

@@ -41,9 +41,11 @@ public sealed class GameRoom : IDisposable
 
     public string Id { get; }
     public ConcurrentDictionary<string, PlayerState> Players { get; } = new();
+    public ConcurrentDictionary<string, ClientSession> Spectators { get; } = new();
     public GameMap Map { get; } = new();
     public IReadOnlySet<GridCell> PaintedCells => Map.PaintedCells;
     public int PlayerCount => Players.Count;
+    public int SpectatorCount => Spectators.Count;
 //Добавление игрока
     public PlayerState AddPlayer(ClientSession session, string name)
     {
@@ -68,7 +70,7 @@ public sealed class GameRoom : IDisposable
         player = null;
         lock (_playersLock)
         {
-            if (Players.Count >= MaximumPlayers)
+            if (Players.Count >= MaximumPlayers || Spectators.ContainsKey(session.PlayerId))
             {
                 return false;
             }
@@ -99,6 +101,53 @@ public sealed class GameRoom : IDisposable
         {
             _sessions.TryRemove(playerId, out _);
             return Players.TryRemove(playerId, out _);
+        }
+    }
+
+    public async Task<bool> AddSpectatorAsync(
+        ClientSession session,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _stateBroadcastLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Players.ContainsKey(session.PlayerId))
+            {
+                return false;
+            }
+
+            if (!Spectators.TryAdd(session.PlayerId, session)
+                && !Spectators.ContainsKey(session.PlayerId))
+            {
+                return false;
+            }
+
+            await session.SendAsync(CreateGameStateMessage(), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _stateBroadcastLock.Release();
+        }
+    }
+
+    public async Task<bool> RemoveSpectatorAsync(
+        string playerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(playerId);
+
+        await _stateBroadcastLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return Spectators.TryRemove(playerId, out _);
+        }
+        finally
+        {
+            _stateBroadcastLock.Release();
         }
     }
 //Запуск и остановка цикла
@@ -206,7 +255,12 @@ public sealed class GameRoom : IDisposable
 //BroadcastGameStateAsync. сборка и рассылка GAME_STATE
     private Task BroadcastGameStateAsync(CancellationToken cancellationToken)
     {
-        var stateMessage = new NetworkMessage
+        return BroadcastToRoom(CreateGameStateMessage(), cancellationToken);
+    }
+
+    private NetworkMessage CreateGameStateMessage()
+    {
+        return new NetworkMessage
         {
             Type = "GAME_STATE",
             GameId = Id,
@@ -217,8 +271,6 @@ public sealed class GameRoom : IDisposable
                     Interlocked.Increment(ref _tick)),
                 PayloadJsonOptions)
         };
-
-        return BroadcastToRoom(stateMessage, cancellationToken);
     }
 //CheckWinCondition. проверка условия победы
     public bool CheckWinCondition()
@@ -275,6 +327,8 @@ public sealed class GameRoom : IDisposable
         CancellationToken cancellationToken)
     {
         var sendTasks = _sessions.Values
+            .Concat(Spectators.Values)
+            .Distinct()
             .Select(session => SendStateAsync(session, message, cancellationToken));
         await Task.WhenAll(sendTasks).ConfigureAwait(false);
     }

@@ -88,9 +88,29 @@ public partial class MainWindow
         }
     }
 
-    private async void RoomListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void JoinRoomButton_Click(object sender, RoutedEventArgs e)
     {
-        if (RoomListBox.SelectedItem is not GameRoomListItem room || _isJoiningRoom)
+        if (sender is not Button button || button.DataContext is not GameRoomListItem room)
+        {
+            return;
+        }
+
+        await RequestRoomEntryAsync(room, spectate: false);
+    }
+
+    private async void SpectateRoomButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.DataContext is not GameRoomListItem room)
+        {
+            return;
+        }
+
+        await RequestRoomEntryAsync(room, spectate: true);
+    }
+
+    private async Task RequestRoomEntryAsync(GameRoomListItem room, bool spectate)
+    {
+        if (_isJoiningRoom)
         {
             return;
         }
@@ -98,18 +118,25 @@ public partial class MainWindow
         var client = _client;
         if (!_isAuthenticated || client is null || !client.IsConnected)
         {
-            SetStatus("Подключитесь и войдите, чтобы присоединиться к комнате.",
+            SetStatus(
+                spectate
+                    ? "Подключитесь и войдите, чтобы смотреть игру."
+                    : "Подключитесь и войдите, чтобы присоединиться к комнате.",
                 isConnected: client?.IsConnected == true);
             return;
         }
 
         _isJoiningRoom = true;
-        SetStatus($"Подключение к комнате {room.RoomId}...", isConnected: true);
+        SetStatus(
+            spectate
+                ? $"Подключение к просмотру комнаты {room.RoomId}..."
+                : $"Подключение к комнате {room.RoomId}...",
+            isConnected: true);
         try
         {
             await client.SendAsync(new NetworkMessage
             {
-                Type = "GAME_JOIN",
+                Type = spectate ? "SPECTATE_JOIN" : "GAME_JOIN",
                 GameId = room.RoomId,
                 Payload = JsonSerializer.SerializeToElement(new { })
             });
@@ -120,7 +147,11 @@ public partial class MainWindow
         {
             _isJoiningRoom = false;
             client.Disconnect();
-            SetStatus($"Не удалось присоединиться к комнате: {exception.Message}", isConnected: false);
+            SetStatus(
+                spectate
+                    ? $"Не удалось подключиться к просмотру: {exception.Message}"
+                    : $"Не удалось присоединиться к комнате: {exception.Message}",
+                isConnected: false);
         }
     }
 
@@ -152,8 +183,10 @@ public partial class MainWindow
         }
 
         _isInGame = false;
+        _isSpectating = false;
         _gameId = null;
         _hasShownGameResult = false;
+        SpectatorLeaveButton.Visibility = Visibility.Collapsed;
         GameScreen.Visibility = Visibility.Collapsed;
         GameResultPanel.Visibility = Visibility.Collapsed;
         LobbyScreen.Visibility = Visibility.Visible;

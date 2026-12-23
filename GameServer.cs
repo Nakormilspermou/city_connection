@@ -143,6 +143,9 @@ public sealed class GameServer : IDisposable
             case GameJoinMessage:
                 await HandleGameJoinAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
+            case MessageType.SpectateJoin:
+                await HandleSpectateJoinAsync(session, message, cancellationToken).ConfigureAwait(false);
+                break;
             case LeaveRoomMessage:
                 await HandleLeaveRoomAsync(session, message, cancellationToken).ConfigureAwait(false);
                 break;
@@ -394,6 +397,13 @@ public sealed class GameServer : IDisposable
             return;
         }
 
+        if (!string.IsNullOrWhiteSpace(session.RoomId)
+            && RoomManager.GetRoom(session.RoomId) is { } currentRoom
+            && currentRoom.Spectators.ContainsKey(session.PlayerId))
+        {
+            await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
+        }
+
         var room = RoomManager.GetOrCreateRoom(message.GameId);
         _ = room.StartLoopAsync();
 
@@ -414,6 +424,61 @@ public sealed class GameServer : IDisposable
         session.RoomId = room.Id;
 
         await SendJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task HandleSpectateJoinAsync(
+        ClientSession session,
+        NetworkMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (!session.IsAuthenticated)
+        {
+            await SendErrorAsync(
+                session,
+                message,
+                "Authenticate with AUTH_LOGIN before spectating a game.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(message.GameId)
+            || RoomManager.GetRoom(message.GameId) is not { PlayerCount: > 0 } room)
+        {
+            await SendErrorAsync(
+                session,
+                message,
+                "The game is not available for spectating.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (session.RoomId == room.Id && room.Players.ContainsKey(session.PlayerId))
+        {
+            await SendErrorAsync(
+                session,
+                message,
+                "Leave your game before spectating it.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (session.RoomId != room.Id)
+        {
+            await RemovePlayerFromRoomAsync(session).ConfigureAwait(false);
+        }
+
+        if (!await room.AddSpectatorAsync(session, cancellationToken).ConfigureAwait(false))
+        {
+            await SendErrorAsync(
+                session,
+                message,
+                "Could not join the game as a spectator.",
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        session.RoomId = room.Id;
+        await SendSpectatingJoinedAsync(session, room, message, cancellationToken).ConfigureAwait(false);
     }
 //HandleLeaveRoomAsync. выход из комнаты
     private async Task HandleLeaveRoomAsync(
@@ -474,11 +539,19 @@ public sealed class GameServer : IDisposable
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(session.RoomId)
-            || RoomManager.GetRoom(session.RoomId) is not { } room
-            || !room.Players.TryGetValue(session.PlayerId, out var player))
+            || RoomManager.GetRoom(session.RoomId) is not { } room)
         {
             await SendErrorAsync(session, message, "Join a room before sending CAR_INPUT.", cancellationToken)
                 .ConfigureAwait(false);
+            return;
+        }
+
+        if (!room.Players.TryGetValue(session.PlayerId, out var player))
+        {
+            var error = room.Spectators.ContainsKey(session.PlayerId)
+                ? "Spectators cannot send CAR_INPUT."
+                : "Join a room before sending CAR_INPUT.";
+            await SendErrorAsync(session, message, error, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -516,6 +589,29 @@ public sealed class GameServer : IDisposable
                 })
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Task SendSpectatingJoinedAsync(
+        ClientSession session,
+        GameRoom room,
+        NetworkMessage request,
+        CancellationToken cancellationToken)
+    {
+        return SendJsonAsync(
+            session,
+            new NetworkMessage
+            {
+                Type = MessageType.SpectateJoined,
+                RequestId = request.RequestId,
+                GameId = room.Id,
+                PlayerId = session.PlayerId,
+                Payload = JsonSerializer.SerializeToElement(new
+                {
+                    roomId = room.Id,
+                    spectatorId = session.PlayerId
+                })
+            },
+            cancellationToken);
     }
 //DeserializePayload<T>. универсальная десериализация payload
     private static T? DeserializePayload<T>(NetworkMessage message)
@@ -561,8 +657,17 @@ public sealed class GameServer : IDisposable
         session.RoomId = null;
         if (!string.IsNullOrWhiteSpace(roomId))
         {
-            await RoomManager.RemovePlayerFromRoom(roomId, session.PlayerId)
-                .ConfigureAwait(false);
+            if (RoomManager.GetRoom(roomId) is { } room
+                && room.Spectators.ContainsKey(session.PlayerId))
+            {
+                await RoomManager.RemoveSpectatorFromRoom(roomId, session.PlayerId)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await RoomManager.RemovePlayerFromRoom(roomId, session.PlayerId)
+                    .ConfigureAwait(false);
+            }
         }
     }
 //Dispose. освобождение ресурсов сервера

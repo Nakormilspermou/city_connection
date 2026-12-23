@@ -27,6 +27,7 @@ public partial class MainWindow
             _client?.Dispose();
             _client = client;
             _isInGame = false;
+            _isSpectating = false;
             _isAuthenticated = false;
             _isAuthenticating = false;
             _hasShownGameResult = false;
