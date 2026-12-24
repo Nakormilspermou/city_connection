@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\NetworkMessage.cs" Link="NetworkMessage.cs" />
+    <Compile Include="..\SimpleCipher.cs" Link="SimpleCipher.cs" />
   </ItemGroup>
 </Project>

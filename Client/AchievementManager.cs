@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using CityConnection;
 
 namespace CityConnection.Client;
 
@@ -63,7 +64,9 @@ public sealed class AchievementManager
             return;
         }
 
-        var json = File.ReadAllText(_filePath);
+        var storedData = File.ReadAllText(_filePath);
+        var isEncrypted = SimpleCipher.IsEncrypted(storedData);
+        var json = isEncrypted ? SimpleCipher.Decrypt(storedData) : storedData;
         var savedAchievements = JsonSerializer.Deserialize<List<Achievement>>(json, JsonOptions)
             ?? throw new JsonException("Achievement data was empty.");
         if (savedAchievements.Any(achievement =>
@@ -89,6 +92,11 @@ public sealed class AchievementManager
             achievement.IsUnlocked = unlockedByName.TryGetValue(achievement.Name, out var isUnlocked)
                 && isUnlocked;
         }
+
+        if (!isEncrypted)
+        {
+            File.WriteAllText(_filePath, SimpleCipher.Encrypt(json));
+        }
     }
 
     public void Save()
@@ -97,7 +105,7 @@ public sealed class AchievementManager
             ?? throw new InvalidOperationException("Achievement file path has no parent directory.");
         Directory.CreateDirectory(directory);
         var json = JsonSerializer.Serialize(Achievements, JsonOptions);
-        File.WriteAllText(_filePath, json);
+        File.WriteAllText(_filePath, SimpleCipher.Encrypt(json));
     }
 
     private static List<Achievement> CreateCatalog()

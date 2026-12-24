@@ -36,7 +36,7 @@ public sealed class ScoreManager
                 .ToList();
 
             var json = JsonSerializer.Serialize(updatedScores, JsonOptions);
-            File.WriteAllText(_filePath, json);
+            File.WriteAllText(_filePath, SimpleCipher.Encrypt(json));
             _topScores = updatedScores;
         }
     }
@@ -56,9 +56,16 @@ public sealed class ScoreManager
             return new List<PlayerScore>();
         }
 
-        var json = File.ReadAllText(_filePath);
+        var storedData = File.ReadAllText(_filePath);
+        var isEncrypted = SimpleCipher.IsEncrypted(storedData);
+        var json = isEncrypted ? SimpleCipher.Decrypt(storedData) : storedData;
         var scores = JsonSerializer.Deserialize<List<PlayerScore>>(json, JsonOptions)
             ?? new List<PlayerScore>();
+
+        if (!isEncrypted)
+        {
+            File.WriteAllText(_filePath, SimpleCipher.Encrypt(json));
+        }
 
         return scores
             .Where(entry => entry is not null
