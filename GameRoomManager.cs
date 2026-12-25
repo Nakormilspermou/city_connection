@@ -49,13 +49,6 @@ public sealed class GameRoomManager : IDisposable
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            var availableRoom = _rooms.Values
-                .FirstOrDefault(room => room.PlayerCount < GameRoom.MaximumPlayers);
-            if (availableRoom is not null)
-            {
-                return availableRoom;
-            }
-
             return CreateRoom();
         }
 
